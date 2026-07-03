@@ -8,7 +8,7 @@
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./src/assets/images/Splash.png",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
@@ -20,10 +20,22 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "package": "com.anonymous.UberClone"
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+   "plugins": [
+  "expo-font",
+  [
+    "expo-splash-screen",
+    {
+      "image": "./src/assets/images/Splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
     }
+  ]
+]
   }
 }
