@@ -50,7 +50,10 @@ export default function HomeScreen({navigation}) {
             <View style={[styles.headerContainer, { paddingTop: insets.top + hp(1) }]}>
                 <Text style={styles.caberLogo}>CABER</Text>
 
-                <View style={styles.profileContainer}>
+                <TouchableOpacity style={styles.profileContainer}
+                onPress={()=>navigation.navigate("Profile")}
+
+                >
                     <Image
                         source={Images.profilePic}
                         style={styles.profilePic}
@@ -58,7 +61,7 @@ export default function HomeScreen({navigation}) {
                     <View style={styles.badgeContainer}>
                         <Text style={styles.badgeText}>150 MAX</Text>
                     </View>
-                </View>
+                </TouchableOpacity>
             </View>
 
             {/* Bottom Sheet - Simple View-based (no gorhom dependency) */}
