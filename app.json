@@ -21,7 +21,14 @@
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
-      "package": "com.anonymous.UberClone"
+      "package": "com.anonymous.UberClone",
+      "config": {
+    "googleMaps": {
+      "apiKey": "AIzaSyBhcA7J8ZefAwlzhuYUNDIf_W3Yzy_16gA"
+    }
+    
+  }
+
     },
     "web": {
       "favicon": "./assets/favicon.png"

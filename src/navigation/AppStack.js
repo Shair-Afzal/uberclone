@@ -11,6 +11,7 @@ import RiderDashboardScreen from "../screens/Dashboard/RiderDashboard";
 import RiderHistoryScreen from "../screens/RiderHistory/RideHIstory";
 import RiderNavigationScreen from "../screens/RiderNavigation/RiderNavigationScreen";
 import ChatScreen from "../screens/Chat/ChatScreen";
+import EditProfileScreen from "../screens/EditProfile/EditProfile";
 
 const Stack = createNativeStackNavigator();
 
@@ -18,10 +19,12 @@ export default function AppStack() {
   return (
     <Stack.Navigator
       initialRouteName="Home"
+
       screenOptions={{
         headerShown: false,
       }}
-    >
+    > 
+      <Stack.Screen name="EditProfile" component={EditProfileScreen}/>
        <Stack.Screen name="Profile" component={ProfileScreen} />
     
     <Stack.Screen name="RiderHistory" component={RiderHistoryScreen}/>

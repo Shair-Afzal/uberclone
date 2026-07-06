@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Colors, FontSize, Radius, Spacing, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
 import Button from "../../components/Button";
+import MapView from "react-native-maps";
 
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -40,11 +41,20 @@ export default function HomeScreen({navigation}) {
     return (
         <View style={styles.container}>
             {/* Map Background */}
-            <Image
+            {/* <Image
                 source={Images.mapBackground}
                 style={styles.mapBackground}
                 resizeMode="cover"
-            />
+            /> */}
+             <MapView
+      style={{ flex: 1 }}
+      initialRegion={{
+        latitude: 31.5204,
+        longitude: 74.3587,
+        latitudeDelta: 0.05,
+        longitudeDelta: 0.05,
+      }}
+    />
 
             {/* Top Overlay Header */}
             <View style={[styles.headerContainer, { paddingTop: insets.top + hp(1) }]}>
