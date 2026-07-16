@@ -18,7 +18,7 @@ const Stack = createNativeStackNavigator();
 export default function AppStack() {
   return (
     <Stack.Navigator
-      initialRouteName="Home"
+      initialRouteName="RideReuest"
 
       screenOptions={{
         headerShown: false,
@@ -49,3 +49,34 @@ export default function AppStack() {
     </Stack.Navigator>
   );
 }
+
+
+
+// export default function RiderStack(){
+//   return(
+//      <Stack.Navigator
+//       initialRouteName="RiderHome"
+
+//       screenOptions={{
+//         headerShown: false,
+//       }}
+//     > 
+     
+    
+//     <Stack.Screen name="RiderHistory" component={RiderHistoryScreen}/>
+//     <Stack.Screen name="RiderNavigation" component={RiderNavigationScreen}/>
+//     <Stack.Screen name="RideReuest" component={RideRequestScreen}/>
+//       <Stack.Screen name="RiderHome" component={RiderDashboardScreen}/>
+//       <Stack.Screen name="Chat" component={ChatScreen}/>
+      
+     
+   
+   
+      
+
+    
+      
+//     </Stack.Navigator>
+//   )
+
+// }

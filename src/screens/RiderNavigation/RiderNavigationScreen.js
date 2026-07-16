@@ -13,6 +13,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
+import MapView from "react-native-maps";
+
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -92,11 +94,20 @@ export default function RiderNavigationScreen({ navigation }) {
     return (
         <View style={styles.container}>
             {/* ── Map ───────────────────────────────────────────────── */}
-            <Image
+            {/* <Image
                 source={Images.mapBackground}
                 style={styles.mapBg}
                 resizeMode="cover"
-            />
+            /> */}
+            <MapView
+      style={{ flex: 1 }}
+      initialRegion={{
+        latitude: 31.5204,
+        longitude: 74.3587,
+        latitudeDelta: 0.05,
+        longitudeDelta: 0.05,
+      }}
+    />
 
             {/* Map overlay */}
             <View style={styles.mapOverlay} />
@@ -394,7 +405,7 @@ function CompletedView({ insets, navigation }) {
                 <TouchableOpacity
                     style={styles.doneBtn}
                     activeOpacity={0.85}
-                    onPress={() => navigation?.goBack()}
+                    onPress={() => navigation?.navigate("RiderHome")}
                 >
                     <Text style={styles.doneBtnText}>Back to Dashboard</Text>
                 </TouchableOpacity>

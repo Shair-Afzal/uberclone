@@ -74,7 +74,7 @@ export default function ProfileScreen({ navigation }) {
             // navigation.navigate("RideHistory");
             Alert.alert("Ride History", "Coming soon!");
         } else if (id === "edit") {
-            Alert.alert("Edit Profile", "Coming soon!");
+           navigation.navigate("EditProfile");
         } else {
             Alert.alert(id, "Coming soon!");
         }
