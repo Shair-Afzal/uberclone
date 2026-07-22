@@ -1,13 +1,30 @@
 import React, { useRef, useState } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  Alert,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { Colors, FontSize, Radius, Spacing, wp, hp } from "../../constants";
+import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import Button from "../../components/Button";
+import { useDispatch, useSelector } from "react-redux";
+import { verifyOtp } from "../../redux/actions/auth/authActions";
 
 export default function VerifyOtpScreen({ route, navigation }) {
   const insets = useSafeAreaInsets();
-  const destination = route?.params?.destination || "+919136360326";
+  const dispatch = useDispatch();
+  const { loading, resetToken } = useSelector((state) => state.auth);
+
+  // Email and mode come from ForgotPasswordScreen params
+  const email = route?.params?.email || "";
+  const mode = route?.params?.mode || ""; // "resetPassword" or ""
 
   const pin1Ref = useRef(null);
   const pin2Ref = useRef(null);
@@ -21,9 +38,29 @@ export default function VerifyOtpScreen({ route, navigation }) {
 
   const handleContinue = () => {
     const otp = `${pin1}${pin2}${pin3}${pin4}`;
-    console.log("OTP entered:", otp);
-    alert(`OTP Verified: ${otp}`);
-    navigation.navigate("ChangePassword");
+
+    if (otp.length < 4) {
+      Alert.alert("Error", "Please enter the complete 4-digit OTP.");
+      return;
+    }
+
+    if (mode === "resetPassword" && email) {
+      // Call verify OTP API
+      dispatch(verifyOtp({ email, otp }))
+        .unwrap()
+        .then((res) => {
+          // resetToken is now stored in Redux; pass it also as param for safety
+          navigation.navigate("ChangePassword", {
+            resetToken: res.resetToken,
+          });
+        })
+        .catch((err) => {
+          Alert.alert("Invalid OTP", err || "OTP verification failed. Please try again.");
+        });
+    } else {
+      // Non-password-reset flow (e.g., signup verification) — keep old behavior
+      navigation.navigate("ChangePassword");
+    }
   };
 
   return (
@@ -34,7 +71,7 @@ export default function VerifyOtpScreen({ route, navigation }) {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContainer,
-          { paddingTop: insets.top + hp(2), paddingBottom: insets.bottom + hp(2) }
+          { paddingTop: insets.top + hp(2), paddingBottom: insets.bottom + hp(2) },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -48,15 +85,15 @@ export default function VerifyOtpScreen({ route, navigation }) {
         <View style={styles.contentContainer}>
           <Text style={styles.title}>{"Enter The OTP,\nThat We Sent You!!"}</Text>
 
-          {/* Destination Number/Email with Edit Button */}
+          {/* Email / Destination */}
           <View style={styles.destinationContainer}>
-            <Text style={styles.destinationText}>{destination}</Text>
+            <Text style={styles.destinationText}>{email || "your email"}</Text>
             <TouchableOpacity onPress={() => navigation.goBack()} style={styles.editIconBtn}>
               <Ionicons name="pencil" size={FontSize.sm} color={Colors.primary} />
             </TouchableOpacity>
           </View>
 
-          {/* OTP Input Boxes */}
+          {/* OTP Boxes */}
           <View style={styles.otpInputContainer}>
             <TextInput
               ref={pin1Ref}
@@ -66,7 +103,7 @@ export default function VerifyOtpScreen({ route, navigation }) {
               value={pin1}
               onChangeText={(text) => {
                 setPin1(text);
-                if (text.length > 0) pin2Ref.current.focus();
+                if (text.length > 0) pin2Ref.current?.focus();
               }}
             />
             <TextInput
@@ -77,14 +114,10 @@ export default function VerifyOtpScreen({ route, navigation }) {
               value={pin2}
               onChangeText={(text) => {
                 setPin2(text);
-                if (text.length > 0) {
-                  pin3Ref.current.focus();
-                }
+                if (text.length > 0) pin3Ref.current?.focus();
               }}
               onKeyPress={({ nativeEvent }) => {
-                if (nativeEvent.key === "Backspace" && !pin2) {
-                  pin1Ref.current.focus();
-                }
+                if (nativeEvent.key === "Backspace" && !pin2) pin1Ref.current?.focus();
               }}
             />
             <TextInput
@@ -95,14 +128,10 @@ export default function VerifyOtpScreen({ route, navigation }) {
               value={pin3}
               onChangeText={(text) => {
                 setPin3(text);
-                if (text.length > 0) {
-                  pin4Ref.current.focus();
-                }
+                if (text.length > 0) pin4Ref.current?.focus();
               }}
               onKeyPress={({ nativeEvent }) => {
-                if (nativeEvent.key === "Backspace" && !pin3) {
-                  pin2Ref.current.focus();
-                }
+                if (nativeEvent.key === "Backspace" && !pin3) pin2Ref.current?.focus();
               }}
             />
             <TextInput
@@ -111,13 +140,9 @@ export default function VerifyOtpScreen({ route, navigation }) {
               keyboardType="number-pad"
               maxLength={1}
               value={pin4}
-              onChangeText={(text) => {
-                setPin4(text);
-              }}
+              onChangeText={setPin4}
               onKeyPress={({ nativeEvent }) => {
-                if (nativeEvent.key === "Backspace" && !pin4) {
-                  pin3Ref.current.focus();
-                }
+                if (nativeEvent.key === "Backspace" && !pin4) pin3Ref.current?.focus();
               }}
             />
           </View>
@@ -126,9 +151,10 @@ export default function VerifyOtpScreen({ route, navigation }) {
         {/* Continue Button */}
         <View style={styles.buttonContainer}>
           <Button
-            title="Continue"
+            title="Verify OTP"
             onPress={handleContinue}
             variant="dark"
+            loading={loading}
             style={styles.continueBtn}
           />
         </View>
@@ -187,7 +213,7 @@ const styles = StyleSheet.create({
     width: wp(16),
     height: wp(16),
     borderRadius: Radius.md,
-    backgroundColor: "#F0F1FA", // Lilac tinted light background matching screenshot
+    backgroundColor: "#F0F1FA",
     fontSize: FontSize.xl,
     fontWeight: "bold",
     color: Colors.text,
@@ -200,7 +226,7 @@ const styles = StyleSheet.create({
   continueBtn: {
     backgroundColor: Colors.black,
     height: hp(6.5),
-    borderRadius: Radius.xl, // rounded capsule
+    borderRadius: Radius.xl,
     width: wp(80),
   },
 });

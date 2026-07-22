@@ -1,19 +1,44 @@
 import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView, Alert } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Formik } from "formik";
 import { Colors, FontSize, Radius, Spacing, wp, hp } from "../../constants";
 import CustomInput from "../../components/CustomInput";
 import Button from "../../components/Button";
-import { validateLogin } from "../../utils/Validation";
+import { loginValidationSchema } from "../../utils/Validation";
+import { useDispatch, useSelector } from "react-redux";
+import { loginSuccess } from "../../redux/slices/auth/authSlice";
+import { loginUser } from "../../redux/actions/auth/authActions";
+import { showErrorToast, showSuccessToast } from "../../utils/Toast";
 
 export default function LoginScreen({ navigation }) {
   const insets = useSafeAreaInsets();
+  const dispatch = useDispatch();
+  const { loading } = useSelector((state) => state.auth);
 
-  const handleLoginSubmit = (values) => {
-    console.log("Login values:", values);
-    navigation.navigate("VerifyOtp", { destination: values.emailOrPhone });
+  const handleLoginSubmit = async (values) => {
+    const email = values.email?.trim().toLowerCase();
+    const password = values.password?.trim();
+    // console.log("poressed",email,password)
+    try{
+      const res=await dispatch(loginUser({email,password})).unwrap()
+      showSuccessToast("login successfully")
+      // console.log(res)
+
+      return res
+
+
+    }catch(err){
+      console.log("err",err)
+      showErrorToast(err||"login failed")
+
+
+    }
+   
+
+    // Dispatch API Login Action — RootNavigation listens to Redux and auto-redirects
+    
   };
 
   return (
@@ -42,21 +67,21 @@ export default function LoginScreen({ navigation }) {
 
         {/* Formik Setup */}
         <Formik
-          initialValues={{ emailOrPhone: "", password: "" }}
-          validate={validateLogin}
-          onSubmit={handleLoginSubmit}
+          initialValues={{ email: "", password: "" }}
+          validationSchema={loginValidationSchema}
+          onSubmit={(values)=>handleLoginSubmit(values)}
         >
           {({ handleChange, handleBlur, handleSubmit, values, errors, touched }) => (
             <View style={styles.formContainer}>
               <CustomInput
-                label="Email or Phone Number"
-                placeholder="Enter email or phone number"
-                value={values.emailOrPhone}
-                onChangeText={handleChange("emailOrPhone")}
-                onBlur={handleBlur("emailOrPhone")}
-                keyboardType="default"
-                iconName="person-outline"
-                error={touched.emailOrPhone && errors.emailOrPhone}
+                label="Email Address"
+                placeholder="Enter your email"
+                value={values.email}
+                onChangeText={handleChange("email")}
+                onBlur={handleBlur("email")}
+                keyboardType="email-address"
+                iconName="mail-outline"
+                error={touched.email && errors.email}
                 autoCapitalize="none"
               />
 
@@ -84,8 +109,9 @@ export default function LoginScreen({ navigation }) {
               <View style={styles.buttonContainer}>
                 <Button
                   title="Sign In"
-                  onPress={handleSubmit}
+                  onPress={()=>handleSubmit(values)}
                   variant="dark"
+                  loading={loading}
                   style={styles.blackBtn}
                 />
 

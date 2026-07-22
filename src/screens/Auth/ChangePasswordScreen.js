@@ -1,20 +1,54 @@
 import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  Alert,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Formik } from "formik";
-import { Colors, FontSize, Radius, Spacing, wp, hp } from "../../constants";
+import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import CustomInput from "../../components/CustomInput";
 import Button from "../../components/Button";
-import { validateChangePassword } from "../../utils/Validation";
+import { resetPasswordValidationSchema } from "../../utils/Validation";
+import { useDispatch, useSelector } from "react-redux";
+import { resetPassword } from "../../redux/actions/auth/authActions";
 
-export default function ChangePasswordScreen({ navigation }) {
+export default function ChangePasswordScreen({ route, navigation }) {
   const insets = useSafeAreaInsets();
+  const dispatch = useDispatch();
+  const { loading, resetToken: storedResetToken } = useSelector((state) => state.auth);
 
-  const handleChangePasswordSubmit = (values) => {
-    console.log("Change password submit:", values);
-    alert("Password successfully changed!");
-    navigation.navigate("Login");
+  // resetToken arrives either via route param or from Redux (stored after verifyOtp)
+  const resetToken = route?.params?.resetToken || storedResetToken;
+
+  const handleSubmit = (values) => {
+    if (!resetToken) {
+      Alert.alert("Error", "Reset token missing. Please restart the forgot password flow.");
+      return;
+    }
+
+    dispatch(
+      resetPassword({
+        resettoken: resetToken,
+        newpassword: values.newpassword,
+        confirmpassword: values.confirmpassword,
+      })
+    )
+      .unwrap()
+      .then((res) => {
+        Alert.alert("Success", res.message || "Password updated successfully!", [
+          { text: "Login", onPress: () => navigation.navigate("Login") },
+        ]);
+      })
+      .catch((err) => {
+        Alert.alert("Error", err || "Failed to reset password. Please try again.");
+      });
   };
 
   return (
@@ -25,7 +59,7 @@ export default function ChangePasswordScreen({ navigation }) {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContainer,
-          { paddingTop: insets.top + hp(2), paddingBottom: insets.bottom + hp(2) }
+          { paddingTop: insets.top + hp(2), paddingBottom: insets.bottom + hp(2) },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -37,48 +71,48 @@ export default function ChangePasswordScreen({ navigation }) {
 
         {/* Title */}
         <View style={styles.titleContainer}>
-          <Text style={styles.title}>Change Password</Text>
-          <Text style={styles.subtitle}>Enter your new password below</Text>
+          <Text style={styles.title}>Reset Password</Text>
+          <Text style={styles.subtitle}>Enter and confirm your new password below.</Text>
         </View>
 
-        {/* Formik Setup */}
+        {/* Formik */}
         <Formik
-          initialValues={{ password: "", confirmPassword: "" }}
-          validate={validateChangePassword}
-          onSubmit={handleChangePasswordSubmit}
+          initialValues={{ newpassword: "", confirmpassword: "" }}
+          validationSchema={resetPasswordValidationSchema}
+          onSubmit={handleSubmit}
         >
-          {({ handleChange, handleBlur, handleSubmit, values, errors, touched }) => (
+          {({ handleChange, handleBlur, handleSubmit: formikSubmit, values, errors, touched }) => (
             <View style={styles.formContainer}>
               <CustomInput
                 label="New Password"
                 placeholder="Enter new password"
-                value={values.password}
-                onChangeText={handleChange("password")}
-                onBlur={handleBlur("password")}
+                value={values.newpassword}
+                onChangeText={handleChange("newpassword")}
+                onBlur={handleBlur("newpassword")}
                 secureTextEntry
                 iconName="lock-closed-outline"
-                error={touched.password && errors.password}
+                error={touched.newpassword && errors.newpassword}
                 autoCapitalize="none"
               />
 
               <CustomInput
                 label="Confirm Password"
                 placeholder="Confirm new password"
-                value={values.confirmPassword}
-                onChangeText={handleChange("confirmPassword")}
-                onBlur={handleBlur("confirmPassword")}
+                value={values.confirmpassword}
+                onChangeText={handleChange("confirmpassword")}
+                onBlur={handleBlur("confirmpassword")}
                 secureTextEntry
                 iconName="lock-closed-outline"
-                error={touched.confirmPassword && errors.confirmPassword}
+                error={touched.confirmpassword && errors.confirmpassword}
                 autoCapitalize="none"
               />
 
-              {/* Action Button */}
               <View style={styles.buttonContainer}>
                 <Button
                   title="Update Password"
-                  onPress={handleSubmit}
+                  onPress={formikSubmit}
                   variant="dark"
+                  loading={loading}
                   style={styles.blackBtn}
                 />
               </View>

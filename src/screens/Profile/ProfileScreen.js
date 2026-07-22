@@ -53,7 +53,7 @@ const MENU_SECTIONS = [
     },
 ];
 
-export default function ProfileScreen({ navigation }) {
+export default function ProfileScreen({ navigation, onLogout }) {
     const insets = useSafeAreaInsets();
     const [notifications, setNotifications] = useState(true);
     const [locationAccess, setLocationAccess] = useState(true);
@@ -89,7 +89,7 @@ export default function ProfileScreen({ navigation }) {
                 {
                     text: "Logout",
                     style: "destructive",
-                    onPress: () => console.log("Logged out"),
+                    onPress: () => onLogout?.(),
                 },
             ]
         );

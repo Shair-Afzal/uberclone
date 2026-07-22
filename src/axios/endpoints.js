@@ -1,6 +1,10 @@
 export const ENDPOINTS = {
-  LOGIN: '/auth/login',
-  REGISTER: '/auth/register',
+  LOGIN: '/users/loginuser',
+  REGISTER: '/users/registeruser',
   GET_USER_PROFILE: '/user/profile',
-  // Add more api endpoints as needed
+  FORGOT_PASSWORD: '/users/forget',
+  VERIFY_OTP: '/users/verifyotp',
+  RESET_PASSWORD: '/users/resetpassword',
+  ADD_VECHILE:'/vechile/addvechile',
+  CREATE_DRIVER:'/drivers/createdriver',
 };

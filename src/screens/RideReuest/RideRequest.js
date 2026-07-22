@@ -13,6 +13,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
+import MapView from "react-native-maps";
+
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 const TIMER_SECONDS = 20;
@@ -140,7 +142,7 @@ export default function RideRequestScreen({ navigation }) {
                     <TouchableOpacity
                         style={styles.resultBtn}
                         activeOpacity={0.85}
-                        onPress={() => navigation?.goBack()}
+                        onPress={() => navigation?.navigate("RiderNavigation")}
                     >
                         <Ionicons name="navigate" size={wp(5)} color={Colors.white} />
                         <Text style={styles.resultBtnText}>Start Navigation</Text>
@@ -185,11 +187,20 @@ export default function RideRequestScreen({ navigation }) {
     return (
         <View style={[styles.container, { paddingTop: insets.top }]}>
             {/* Map Background */}
-            <Image
+            {/* <Image
                 source={Images.mapBackground}
                 style={styles.mapBg}
                 resizeMode="cover"
-            />
+            /> */}
+              <MapView
+      style={styles.mapBg}
+      initialRegion={{
+        latitude: 31.5204,
+        longitude: 74.3587,
+        latitudeDelta: 0.05,
+        longitudeDelta: 0.05,
+      }}
+      />
 
             {/* Incoming badge */}
             <Animated.View

@@ -1,19 +1,39 @@
 import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView, Alert } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Formik } from "formik";
 import { Colors, FontSize, Radius, Spacing, wp, hp } from "../../constants";
 import CustomInput from "../../components/CustomInput";
 import Button from "../../components/Button";
-import { validateSignup } from "../../utils/Validation";
+import { signupValidationSchema } from "../../utils/Validation";
+import { useDispatch, useSelector } from "react-redux";
+import { registerUser } from "../../redux/actions/auth/authActions";
 
 export default function SignupScreen({ navigation }) {
   const insets = useSafeAreaInsets();
+  const dispatch = useDispatch();
+  const { loading } = useSelector((state) => state.auth);
 
   const handleSignupSubmit = (values) => {
-    console.log("Signup values:", values);
-    navigation.navigate("VerifyOtp", { destination: values.emailOrPhone });
+    dispatch(
+      registerUser({
+        fullName: values.fullName,
+        email: values.email.trim(),
+        phone: values.phone.trim(),
+        password: values.password,
+        role: "user",
+      })
+    )
+      .unwrap()
+      .then((res) => {
+        Alert.alert("Registered!", res.message || "Account created. Please log in.", [
+          { text: "Login", onPress: () => navigation.navigate("Login") },
+        ]);
+      })
+      .catch((err) => {
+        Alert.alert("Registration Error", err || "Failed to register. Please try again.");
+      });
   };
 
   return (
@@ -42,8 +62,8 @@ export default function SignupScreen({ navigation }) {
 
         {/* Formik Setup */}
         <Formik
-          initialValues={{ fullName: "", emailOrPhone: "", password: "", confirmPassword: "" }}
-          validate={validateSignup}
+          initialValues={{ fullName: "", email: "", phone: "", password: "", confirmPassword: "" }}
+          validationSchema={signupValidationSchema}
           onSubmit={handleSignupSubmit}
         >
           {({ handleChange, handleBlur, handleSubmit, values, errors, touched }) => (
@@ -59,15 +79,26 @@ export default function SignupScreen({ navigation }) {
               />
 
               <CustomInput
-                label="Email or Phone Number"
-                placeholder="Enter email or phone number"
-                value={values.emailOrPhone}
-                onChangeText={handleChange("emailOrPhone")}
-                onBlur={handleBlur("emailOrPhone")}
-                keyboardType="default"
+                label="Email"
+                placeholder="Enter email address"
+                value={values.email}
+                onChangeText={handleChange("email")}
+                onBlur={handleBlur("email")}
+                keyboardType="email-address"
                 iconName="mail-outline"
-                error={touched.emailOrPhone && errors.emailOrPhone}
+                error={touched.email && errors.email}
                 autoCapitalize="none"
+              />
+
+              <CustomInput
+                label="Phone Number"
+                placeholder="e.g. 03154096721"
+                value={values.phone}
+                onChangeText={handleChange("phone")}
+                onBlur={handleBlur("phone")}
+                keyboardType="phone-pad"
+                iconName="call-outline"
+                error={touched.phone && errors.phone}
               />
 
               <CustomInput
@@ -100,6 +131,7 @@ export default function SignupScreen({ navigation }) {
                   title="Sign Up"
                   onPress={handleSubmit}
                   variant="dark"
+                  loading={loading}
                   style={styles.blackBtn}
                 />
 

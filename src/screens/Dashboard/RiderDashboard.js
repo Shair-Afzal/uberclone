@@ -9,6 +9,7 @@ import {
     Switch,
     Animated,
     Dimensions,
+    Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -61,7 +62,7 @@ const RECENT_TRIPS = [
     },
 ];
 
-export default function RiderDashboardScreen({ navigation }) {
+export default function RiderDashboardScreen({ navigation, onLogout }) {
     const insets = useSafeAreaInsets();
     const [isOnline, setIsOnline] = useState(false);
     const toggleAnim = useRef(new Animated.Value(0)).current;
@@ -98,6 +99,21 @@ export default function RiderDashboardScreen({ navigation }) {
         outputRange: ["#F4F5FC", Colors.primary],
     });
 
+    const handleLogout = () => {
+        Alert.alert(
+            "Logout",
+            "Are you sure you want to logout?",
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Logout",
+                    style: "destructive",
+                    onPress: () => onLogout?.(),
+                },
+            ]
+        );
+    };
+
     return (
         <View style={[styles.container, { paddingTop: insets.top }]}>
             <ScrollView
@@ -112,10 +128,15 @@ export default function RiderDashboardScreen({ navigation }) {
                         </Text>
                         <Text style={styles.headerTitle}>Hey, {RIDER.name.split(" ")[0]}!</Text>
                     </View>
-                    <TouchableOpacity style={styles.notifBtn}>
-                        <Ionicons name="notifications-outline" size={wp(5.5)} color={Colors.black} />
-                        <View style={styles.notifDot} />
-                    </TouchableOpacity>
+                    <View style={styles.headerActions}>
+                        <TouchableOpacity style={styles.notifBtn}>
+                            <Ionicons name="notifications-outline" size={wp(5.5)} color={Colors.black} />
+                            <View style={styles.notifDot} />
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
+                            <Ionicons name="log-out-outline" size={wp(5.5)} color={Colors.error} />
+                        </TouchableOpacity>
+                    </View>
                 </View>
 
                 {/* ── Map Preview Card ─────────────────────────────── */}
@@ -326,7 +347,25 @@ const styles = StyleSheet.create({
         fontWeight: "900",
         color: Colors.black,
     },
+    headerActions: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: wp(2),
+    },
     notifBtn: {
+        width: wp(11),
+        height: wp(11),
+        borderRadius: Radius.round,
+        backgroundColor: Colors.white,
+        justifyContent: "center",
+        alignItems: "center",
+        shadowColor: Colors.black,
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.06,
+        shadowRadius: 4,
+        elevation: 2,
+    },
+    logoutBtn: {
         width: wp(11),
         height: wp(11),
         borderRadius: Radius.round,

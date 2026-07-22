@@ -1,19 +1,42 @@
 import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  Alert,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Formik } from "formik";
-import { Colors, FontSize, Radius, Spacing, wp, hp } from "../../constants";
+import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import CustomInput from "../../components/CustomInput";
 import Button from "../../components/Button";
-import { validateForgotPassword } from "../../utils/Validation";
+import { forgotPasswordValidationSchema } from "../../utils/Validation";
+import { useDispatch, useSelector } from "react-redux";
+import { forgotPassword } from "../../redux/actions/auth/authActions";
 
 export default function ForgotPasswordScreen({ navigation }) {
   const insets = useSafeAreaInsets();
+  const dispatch = useDispatch();
+  const { loading } = useSelector((state) => state.auth);
 
-  const handleForgotPasswordSubmit = (values) => {
-    console.log("Forgot password for:", values.emailOrPhone);
-    navigation.navigate("VerifyOtp", { destination: values.emailOrPhone });
+  const handleSubmit = (values) => {
+    dispatch(forgotPassword({ email: values.email.trim() }))
+      .unwrap()
+      .then((res) => {
+        // Pass email to VerifyOtp so it can send it to the verifyOtp API
+        navigation.navigate("VerifyOtp", {
+          email: values.email.trim(),
+          mode: "resetPassword",
+        });
+      })
+      .catch((err) => {
+        Alert.alert("Error", err || "Failed to send OTP. Please try again.");
+      });
   };
 
   return (
@@ -24,12 +47,12 @@ export default function ForgotPasswordScreen({ navigation }) {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContainer,
-          { paddingTop: insets.top + hp(2), paddingBottom: insets.bottom + hp(2) }
+          { paddingTop: insets.top + hp(2), paddingBottom: insets.bottom + hp(2) },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Back Button Vector Icon */}
+        {/* Back Button */}
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
           <Ionicons name="chevron-back" size={FontSize.xl} color={Colors.text} />
         </TouchableOpacity>
@@ -37,35 +60,37 @@ export default function ForgotPasswordScreen({ navigation }) {
         {/* Title */}
         <View style={styles.titleContainer}>
           <Text style={styles.title}>Forgot Password</Text>
-          <Text style={styles.subtitle}>Enter your email or phone number to retrieve your password</Text>
+          <Text style={styles.subtitle}>
+            Enter your registered email address. We will send you a verification code.
+          </Text>
         </View>
 
-        {/* Formik Setup */}
+        {/* Formik */}
         <Formik
-          initialValues={{ emailOrPhone: "" }}
-          validate={validateForgotPassword}
-          onSubmit={handleForgotPasswordSubmit}
+          initialValues={{ email: "" }}
+          validationSchema={forgotPasswordValidationSchema}
+          onSubmit={handleSubmit}
         >
-          {({ handleChange, handleBlur, handleSubmit, values, errors, touched }) => (
+          {({ handleChange, handleBlur, handleSubmit: formikSubmit, values, errors, touched }) => (
             <View style={styles.formContainer}>
               <CustomInput
-                label="Email or Phone Number"
-                placeholder="Enter email or phone number"
-                value={values.emailOrPhone}
-                onChangeText={handleChange("emailOrPhone")}
-                onBlur={handleBlur("emailOrPhone")}
-                keyboardType="default"
+                label="Email Address"
+                placeholder="Enter your email"
+                value={values.email}
+                onChangeText={handleChange("email")}
+                onBlur={handleBlur("email")}
+                keyboardType="email-address"
                 iconName="mail-outline"
-                error={touched.emailOrPhone && errors.emailOrPhone}
+                error={touched.email && errors.email}
                 autoCapitalize="none"
               />
 
-              {/* Action Button */}
               <View style={styles.buttonContainer}>
                 <Button
                   title="Send Verification Code"
-                  onPress={handleSubmit}
+                  onPress={formikSubmit}
                   variant="dark"
+                  loading={loading}
                   style={styles.blackBtn}
                 />
               </View>
