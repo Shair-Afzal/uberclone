@@ -15,6 +15,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
+import { useSelector } from "react-redux";
+import { socket } from "../../socket/socket";
+
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -63,26 +66,34 @@ const RECENT_TRIPS = [
 ];
 
 export default function RiderDashboardScreen({ navigation, onLogout }) {
+    const{user}=useSelector((state)=>state.auth) 
     const insets = useSafeAreaInsets();
     const [isOnline, setIsOnline] = useState(false);
     const toggleAnim = useRef(new Animated.Value(0)).current;
     const pulseAnim = useRef(new Animated.Value(1)).current;
 
     // Online dot pulse
-    useEffect(() => {
-        if (isOnline) {
-            const pulse = Animated.loop(
-                Animated.sequence([
-                    Animated.timing(pulseAnim, { toValue: 1.4, duration: 800, useNativeDriver: true }),
-                    Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
-                ])
-            );
-            pulse.start();
-            return () => pulse.stop();
-        } else {
-            pulseAnim.setValue(1);
-        }
-    }, [isOnline]);
+    // useEffect(() => {
+    //     if (isOnline) {
+    //         const pulse = Animated.loop(
+    //             Animated.sequence([
+    //                 Animated.timing(pulseAnim, { toValue: 1.4, duration: 800, useNativeDriver: true }),
+    //                 Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+    //             ])
+    //         );
+    //         pulse.start();
+    //         return () => pulse.stop();
+    //     } else {
+    //         pulseAnim.setValue(1);
+    //     }
+    // }, [isOnline]);
+    useEffect(()=>{
+        socket.emit("join-driver",{
+            userId:user?._id
+        })
+
+    },[])
+
 
     const handleToggle = () => {
         Animated.spring(toggleAnim, {

@@ -1,5 +1,5 @@
 import { createAsyncThunk } from '@reduxjs/toolkit';
-import api from '../../../axios/api';
+import api, { setAuthToken } from '../../../axios/api';
 import { ENDPOINTS } from '../../../axios/endpoints';
 
 // ── Register ────────────────────────────────────────────────────────────────
@@ -28,7 +28,8 @@ export const loginUser = createAsyncThunk(
       if (!token) {
         return rejectWithValue('No access token returned by server');
       }
-
+      
+     setAuthToken(token)
      
       return response.data.data
 

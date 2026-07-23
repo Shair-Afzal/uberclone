@@ -28,8 +28,8 @@ const authSlice = createSlice({
     logout: (state) => {
       state.user = null;
       state.token = null;
-      state.resetToken = null;
-      state.pendingEmail = null;
+    
+      
       // state.isAuthenticated = false;
       state.loading = false;
       state.error = null;

@@ -7,4 +7,5 @@ export const ENDPOINTS = {
   RESET_PASSWORD: '/users/resetpassword',
   ADD_VECHILE:'/vechile/addvechile',
   CREATE_DRIVER:'/drivers/createdriver',
+  RIDE_REQUEST:'/ride/createriderequest'
 };

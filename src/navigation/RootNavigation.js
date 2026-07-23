@@ -9,8 +9,9 @@ import { logout } from "../redux/slices/auth/authSlice";
 export default function RootNavigation() {
     const dispatch = useDispatch();
     const { token, user } = useSelector((state) => state.auth);
+   
+  
     
- console.log(token,user)
     const handleLogout = () => {
         dispatch(logout());
        

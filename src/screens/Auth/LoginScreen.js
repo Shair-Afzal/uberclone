@@ -11,6 +11,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { loginSuccess } from "../../redux/slices/auth/authSlice";
 import { loginUser } from "../../redux/actions/auth/authActions";
 import { showErrorToast, showSuccessToast } from "../../utils/Toast";
+import { socket } from "../../socket/socket";
 
 export default function LoginScreen({ navigation }) {
   const insets = useSafeAreaInsets();
@@ -25,7 +26,7 @@ export default function LoginScreen({ navigation }) {
       const res=await dispatch(loginUser({email,password})).unwrap()
       showSuccessToast("login successfully")
       // console.log(res)
-
+      socket.connect();
       return res
 
 

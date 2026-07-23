@@ -12,9 +12,11 @@ export default function App() {
   return (
     <Provider store={store}>
       <PersistGate loading={null} persistor={persistor}>
-        <Toast/>
+        
         <GestureHandlerRootView style={{ flex: 1 }}>
+
           <SafeAreaProvider>
+            <Toast/>
             <StatusBar barStyle='dark-content' backgroundColor='transparent'/>
             <RootNavigation/>
           </SafeAreaProvider>
