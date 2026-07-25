@@ -15,8 +15,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { socket } from "../../socket/socket";
+import * as Location from "expo-location";
+import { setRideRequest } from "../../redux/slices/Ride/Rideslce";
 
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -66,6 +68,7 @@ const RECENT_TRIPS = [
 ];
 
 export default function RiderDashboardScreen({ navigation, onLogout }) {
+    const dispatch=useDispatch()
     const{user}=useSelector((state)=>state.auth) 
     const insets = useSafeAreaInsets();
     const [isOnline, setIsOnline] = useState(false);
@@ -73,36 +76,63 @@ export default function RiderDashboardScreen({ navigation, onLogout }) {
     const pulseAnim = useRef(new Animated.Value(1)).current;
 
     // Online dot pulse
-    // useEffect(() => {
-    //     if (isOnline) {
-    //         const pulse = Animated.loop(
-    //             Animated.sequence([
-    //                 Animated.timing(pulseAnim, { toValue: 1.4, duration: 800, useNativeDriver: true }),
-    //                 Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
-    //             ])
-    //         );
-    //         pulse.start();
-    //         return () => pulse.stop();
-    //     } else {
-    //         pulseAnim.setValue(1);
-    //     }
-    // }, [isOnline]);
+    useEffect(() => {
+        if (isOnline) {
+            const pulse = Animated.loop(
+                Animated.sequence([
+                    Animated.timing(pulseAnim, { toValue: 1.4, duration: 800, useNativeDriver: true }),
+                    Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+                ])
+            );
+            pulse.start();
+            return () => pulse.stop();
+        } else {
+            pulseAnim.setValue(1);
+        }
+    }, [isOnline]);
     useEffect(()=>{
+        socket.connect()
         socket.emit("join-driver",{
-            userId:user?._id
+            userId:user?._id,
         })
 
+         socket.on("new-ride-request", (ride) => {
+            console.log("current-riderequest",ride)
+         dispatch(setRideRequest(ride))
+
+      // Redux me save karna
+   });
+
+   return () => {
+      socket.off("new-ride-request");
+   };
     },[])
 
 
-    const handleToggle = () => {
+    const handleToggle = async () => {
         Animated.spring(toggleAnim, {
             toValue: isOnline ? 0 : 1,
             tension: 80,
             friction: 8,
             useNativeDriver: false,
         }).start();
+        const { status } = await Location.requestForegroundPermissionsAsync();
+          const location = await Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.High
+});
         setIsOnline((prev) => !prev);
+        if(isOnline == true){
+        socket.emit('driver-location',{
+            userId:user?._id,
+            currentLocation:{
+                lat:location.coords.latitude,
+                lng:location.coords.longitude,
+            }
+        
+
+        })
+    }
+      
     };
 
     const bgColor = toggleAnim.interpolate({

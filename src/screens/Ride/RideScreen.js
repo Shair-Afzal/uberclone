@@ -1,676 +1,542 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
-    View,
-    Text,
-    StyleSheet,
-    Image,
-    TouchableOpacity,
-    ScrollView,
-    Dimensions,
+    View, Text, StyleSheet, Image, TouchableOpacity,
+    Alert, Dimensions, Animated, ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import MapView, { Marker } from "react-native-maps";
 import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
-import MapView from "react-native-maps";
 
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
+const TIMER_SECONDS = 30;
 
-// ── Ride status steps ────────────────────────────────────────────────────────
-const STEPS = ["Finding", "Confirmed", "On the way", "Arrived"];
+const PHASE = {
+    FINDING:   "finding",
+    REQUEST:   "request",
+    CONFIRMED: "confirmed",
+    CANCELLED: "cancelled",
+};
 
-// ── Mock driver data ─────────────────────────────────────────────────────────
-const DRIVER = {
+const MOCK_DRIVER = {
     name: "Arjun Mehta",
     rating: 4.92,
     trips: 1240,
-    plate: "MH 02 AB 1234",
+    plate: "LHR-2344",
     car: "Toyota Camry",
-    eta: "5 min",
-    pickup: "Bhimnagar, Mumbai",
-    destination: "Gate Way of India",
-    price: "MXN 110",
-    paymentMethod: "By Cash",
+    etaMinutes: 5,
+    phone: "+92 300 1234567",
 };
 
-export default function RideScreen() {
+export default function RideScreen({ navigation, route }) {
     const insets = useSafeAreaInsets();
-    const [currentStep, setCurrentStep] = useState(1); // 0-3
-    const [isCancelled, setIsCancelled] = useState(false);
+    const params = route?.params || {};
+    const pickup = params.pickup || { name: "Pickup", latitude: 31.5204, longitude: 74.3587 };
+    const destination = params.destination || { name: "Destination", latitude: 31.5404, longitude: 74.3787 };
+    const ridePayload = params.ridePayload || {};
 
-    const handleCancel = () => setIsCancelled(true);
-    const handleNext = () => {
-        if (currentStep < STEPS.length - 1) setCurrentStep((s) => s + 1);
+    const [phase, setPhase] = useState(PHASE.FINDING);
+    const [timeLeft, setTimeLeft] = useState(TIMER_SECONDS);
+    const [requestCount, setRequestCount] = useState(1);
+    // Countdown for driver arrival (after confirmed)
+    const [etaLeft, setEtaLeft] = useState(MOCK_DRIVER.etaMinutes * 60);
+
+    const spinAnim  = useRef(new Animated.Value(0)).current;
+    const pulseAnim = useRef(new Animated.Value(1)).current;
+    const timerAnim = useRef(new Animated.Value(1)).current;
+    const slideAnim = useRef(new Animated.Value(400)).current;
+    const timerInterval = useRef(null);
+    const etaInterval  = useRef(null);
+
+    // ── Finding phase: spin + auto-find ─────────────────────────────────────
+    useEffect(() => {
+        if (phase !== PHASE.FINDING) return;
+        const spinLoop = Animated.loop(
+            Animated.timing(spinAnim, { toValue: 1, duration: 1200, useNativeDriver: true })
+        );
+        spinLoop.start();
+        const t = setTimeout(() => {
+            spinLoop.stop();
+            spinAnim.setValue(0);
+            showDriverRequest();
+        }, 2500);
+        return () => { clearTimeout(t); spinLoop.stop(); };
+    }, [phase, requestCount]);
+
+    // ── Request phase: pulse ─────────────────────────────────────────────────
+    useEffect(() => {
+        if (phase !== PHASE.REQUEST) return;
+        const pulse = Animated.loop(
+            Animated.sequence([
+                Animated.timing(pulseAnim, { toValue: 1.2, duration: 650, useNativeDriver: true }),
+                Animated.timing(pulseAnim, { toValue: 1, duration: 650, useNativeDriver: true }),
+            ])
+        );
+        pulse.start();
+        return () => pulse.stop();
+    }, [phase]);
+
+    // ── ETA countdown after confirmed ────────────────────────────────────────
+    useEffect(() => {
+        if (phase !== PHASE.CONFIRMED) return;
+        etaInterval.current = setInterval(() => {
+            setEtaLeft(prev => {
+                if (prev <= 1) { clearInterval(etaInterval.current); return 0; }
+                return prev - 1;
+            });
+        }, 1000);
+        return () => clearInterval(etaInterval.current);
+    }, [phase]);
+
+    const showDriverRequest = () => {
+        setPhase(PHASE.REQUEST);
+        setTimeLeft(TIMER_SECONDS);
+        slideAnim.setValue(400);
+        Animated.spring(slideAnim, { toValue: 0, tension: 60, friction: 12, useNativeDriver: true }).start();
+        timerAnim.setValue(1);
+        Animated.timing(timerAnim, { toValue: 0, duration: TIMER_SECONDS * 1000, useNativeDriver: false }).start();
+        clearInterval(timerInterval.current);
+        timerInterval.current = setInterval(() => {
+            setTimeLeft(prev => {
+                if (prev <= 1) {
+                    clearInterval(timerInterval.current);
+                    handleNoResponse();
+                    return 0;
+                }
+                return prev - 1;
+            });
+        }, 1000);
     };
 
-    if (isCancelled) {
-        return <CancelledView insets={insets} onRetry={() => setIsCancelled(false)} />;
+    const handleNoResponse = () => {
+        if (requestCount < 2) {
+            setRequestCount(c => c + 1);
+            setPhase(PHASE.FINDING);
+        } else {
+            setPhase(PHASE.CANCELLED);
+        }
+    };
+
+    const handleConfirmed = () => {
+        clearInterval(timerInterval.current);
+        slideAnim.setValue(400);
+        setPhase(PHASE.CONFIRMED);
+        Animated.spring(slideAnim, { toValue: 0, tension: 50, friction: 12, useNativeDriver: true }).start();
+    };
+
+    const handleCancel = () => {
+        Alert.alert(
+            "Cancel Ride?",
+            "Are you sure you want to cancel?",
+            [
+                { text: "No", style: "cancel" },
+                {
+                    text: "Yes, Cancel",
+                    style: "destructive",
+                    onPress: () => {
+                        clearInterval(timerInterval.current);
+                        clearInterval(etaInterval.current);
+                        setPhase(PHASE.CANCELLED);
+                    }
+                }
+            ]
+        );
+    };
+
+    // Format seconds as mm:ss
+    const formatEta = (secs) => {
+        const m = Math.floor(secs / 60);
+        const s = secs % 60;
+        return m > 0 ? `${m} min ${s < 10 ? "0" + s : s} sec` : `${s} sec`;
+    };
+
+    const spin = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
+
+    // ── CANCELLED ────────────────────────────────────────────────────────────
+    if (phase === PHASE.CANCELLED) {
+        return (
+            <View style={styles.container}>
+                <MapView style={StyleSheet.absoluteFill} region={{ latitude: pickup.latitude, longitude: pickup.longitude, latitudeDelta: 0.04, longitudeDelta: 0.04 }} />
+                <View style={styles.overlayDark} />
+                <View style={[styles.resultCard, { paddingBottom: insets.bottom + hp(3) }]}>
+                    <View style={[styles.resultIconWrap, { backgroundColor: "#FFE5E5" }]}>
+                        <Ionicons name="close-circle" size={wp(18)} color={Colors.error} />
+                    </View>
+                    <Text style={styles.resultTitle}>No Driver Found</Text>
+                    <Text style={styles.resultSub}>All nearby drivers are busy.{"\n"}Please try again in a moment.</Text>
+                    <TouchableOpacity style={styles.resultBtn} onPress={() => { setRequestCount(1); setPhase(PHASE.FINDING); }}>
+                        <Ionicons name="refresh" size={wp(5)} color={Colors.white} />
+                        <Text style={styles.resultBtnText}>Try Again</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.resultBtnOutline} onPress={() => navigation.goBack()}>
+                        <Text style={styles.resultBtnOutlineTxt}>Go Back</Text>
+                    </TouchableOpacity>
+                </View>
+            </View>
+        );
     }
 
-    return (
-        <View style={styles.container}>
-            {/* ── Map Background (top 42%) ──────────────────────────── */}
-            {/* <Image
-                source={Images.mapBackground}
-                style={styles.mapBackground}
-                resizeMode="cover"
-            /> */}
-              <MapView
-      style={{ flex: 1 }}
-      initialRegion={{
-        latitude: 31.5204,
-        longitude: 74.3587,
-        latitudeDelta: 0.05,
-        longitudeDelta: 0.05,
-      }}
-    />
+    // ── CONFIRMED ────────────────────────────────────────────────────────────
+    if (phase === PHASE.CONFIRMED) {
+        const arrived = etaLeft === 0;
+        return (
+            <View style={styles.container}>
+                <MapView
+                    style={StyleSheet.absoluteFill}
+                    region={{
+                        latitude: (pickup.latitude + destination.latitude) / 2,
+                        longitude: (pickup.longitude + destination.longitude) / 2,
+                        latitudeDelta: Math.abs(pickup.latitude - destination.latitude) * 2.5 + 0.02,
+                        longitudeDelta: Math.abs(pickup.longitude - destination.longitude) * 2.5 + 0.02,
+                    }}
+                >
+                    <Marker coordinate={{ latitude: pickup.latitude, longitude: pickup.longitude }} title="Pickup" pinColor={Colors.primary} />
+                    <Marker coordinate={{ latitude: destination.latitude, longitude: destination.longitude }} title="Destination" pinColor="black" />
+                </MapView>
 
-            {/* ── ETA Pill on map ───────────────────────────────────── */}
-            <View style={[styles.etaPill, { top: insets.top + hp(2) }]}>
-                <Ionicons name="time-outline" size={wp(4)} color={Colors.white} />
-                <Text style={styles.etaText}>Driver arrives in {DRIVER.eta}</Text>
-            </View>
+                {/* ── ETA Banner — top center ───────────────────────── */}
+                <View style={[styles.etaBanner, { top: insets.top + hp(1.5) }]}>
+                    <Ionicons
+                        name={arrived ? "checkmark-circle" : "time-outline"}
+                        size={wp(5)}
+                        color={Colors.white}
+                    />
+                    <Text style={styles.etaBannerText}>
+                        {arrived ? "Driver has arrived!" : `Driver arrives in ${formatEta(etaLeft)}`}
+                    </Text>
+                </View>
 
-            {/* ── Progress Steps on map ─────────────────────────────── */}
-            <View style={styles.stepsRow}>
-                {STEPS.map((step, idx) => {
-                    const done = idx < currentStep;
-                    const active = idx === currentStep;
-                    return (
-                        <React.Fragment key={step}>
-                            <View style={styles.stepItem}>
-                                <View
-                                    style={[
-                                        styles.stepDot,
-                                        done && styles.stepDotDone,
-                                        active && styles.stepDotActive,
-                                    ]}
-                                >
-                                    {done ? (
-                                        <Ionicons name="checkmark" size={wp(3)} color={Colors.white} />
-                                    ) : (
-                                        <View
-                                            style={[
-                                                styles.stepDotInner,
-                                                active && styles.stepDotInnerActive,
-                                            ]}
-                                        />
-                                    )}
-                                </View>
-                                <Text
-                                    style={[
-                                        styles.stepLabel,
-                                        active && styles.stepLabelActive,
-                                        done && styles.stepLabelDone,
-                                    ]}
-                                >
-                                    {step}
-                                </Text>
-                            </View>
-                            {idx < STEPS.length - 1 && (
-                                <View
-                                    style={[styles.stepLine, done && styles.stepLineDone]}
-                                />
-                            )}
-                        </React.Fragment>
-                    );
-                })}
-            </View>
+                {/* ── Confirmed Bottom Card ─────────────────────────── */}
+                <Animated.View style={[styles.bottomCard, { paddingBottom: insets.bottom + hp(2), transform: [{ translateY: slideAnim }] }]}>
+                    <View style={styles.dragBar} />
 
-            {/* ── Bottom Sheet ──────────────────────────────────────── */}
-            <View style={[styles.sheet, { paddingBottom: insets.bottom + hp(2) }]}>
-                <View style={styles.dragIndicator} />
-
-                <ScrollView showsVerticalScrollIndicator={false}>
-
-                    {/* Status heading */}
-                    <View style={styles.statusRow}>
-                        <View>
-                            <Text style={styles.statusTitle}>
-                                {STEPS[currentStep]}
-                                {currentStep === 0 ? " driver..." : " your ride"}
-                            </Text>
-                            <Text style={styles.statusSub}>
-                                {currentStep === 0 && "Matching you with a nearby driver"}
-                                {currentStep === 1 && "Your driver is confirmed"}
-                                {currentStep === 2 && `Driver is ${DRIVER.eta} away`}
-                                {currentStep === 3 && "Driver has reached your pickup"}
-                            </Text>
-                        </View>
-                        {/* DEV: next step button */}
-                        {currentStep < STEPS.length - 1 && (
-                            <TouchableOpacity style={styles.nextBtn} onPress={handleNext}>
-                                <Text style={styles.nextBtnText}>Next →</Text>
-                            </TouchableOpacity>
-                        )}
-                    </View>
-
-                    {/* ── Driver Card ────────────────────────────────── */}
+                    {/* Driver info */}
                     <View style={styles.driverCard}>
-                        {/* Avatar */}
                         <Image source={Images.profilePic} style={styles.driverAvatar} />
-
-                        {/* Info */}
                         <View style={styles.driverInfo}>
-                            <Text style={styles.driverName}>{DRIVER.name}</Text>
+                            <Text style={styles.driverName}>{MOCK_DRIVER.name}</Text>
                             <View style={styles.driverMeta}>
                                 <Ionicons name="star" size={wp(3.5)} color="#F59E0B" />
-                                <Text style={styles.driverRating}>{DRIVER.rating}</Text>
+                                <Text style={styles.driverRating}>{MOCK_DRIVER.rating}</Text>
                                 <Text style={styles.driverDot}>·</Text>
-                                <Text style={styles.driverTrips}>{DRIVER.trips} trips</Text>
+                                <Text style={styles.driverTrips}>{MOCK_DRIVER.trips} trips</Text>
                             </View>
                             <View style={styles.plateBadge}>
                                 <Ionicons name="car-outline" size={wp(3.5)} color={Colors.primary} />
-                                <Text style={styles.plateText}>{DRIVER.plate}</Text>
+                                <Text style={styles.plateText}>{MOCK_DRIVER.plate} · {MOCK_DRIVER.car}</Text>
                             </View>
                         </View>
-
-                        {/* Actions */}
+                        {/* Call + Chat */}
                         <View style={styles.driverActions}>
                             <TouchableOpacity style={styles.actionBtn}>
                                 <Ionicons name="call" size={wp(5)} color={Colors.primary} />
                             </TouchableOpacity>
-                            <TouchableOpacity style={styles.actionBtn}>
+                            <TouchableOpacity
+                                style={styles.actionBtn}
+                                onPress={() => navigation.navigate("Chat", { userName: MOCK_DRIVER.name })}
+                            >
                                 <Ionicons name="chatbubble-ellipses" size={wp(5)} color={Colors.primary} />
                             </TouchableOpacity>
                         </View>
                     </View>
 
-                    {/* Car name pill */}
-                    <View style={styles.carPill}>
-                        <Image source={Images.carBlack} style={styles.carPillImage} />
-                        <Text style={styles.carPillText}>{DRIVER.car}</Text>
-                    </View>
-
-                    {/* ── Route Summary ──────────────────────────────── */}
+                    {/* Route summary */}
                     <View style={styles.routeCard}>
                         <View style={styles.routeRow}>
                             <View style={[styles.routeDot, { backgroundColor: Colors.primary }]} />
-                            <View style={styles.routeTextWrap}>
+                            <View style={styles.routeTexts}>
                                 <Text style={styles.routeLabel}>Pickup</Text>
-                                <Text style={styles.routeValue} numberOfLines={1}>
-                                    {DRIVER.pickup}
-                                </Text>
+                                <Text style={styles.routeValue} numberOfLines={1}>{pickup.name}</Text>
                             </View>
                         </View>
-                        <View style={styles.routeDividerLine} />
+                        <View style={styles.routeDivLine} />
                         <View style={styles.routeRow}>
                             <View style={[styles.routeDot, { backgroundColor: Colors.black }]} />
-                            <View style={styles.routeTextWrap}>
+                            <View style={styles.routeTexts}>
                                 <Text style={styles.routeLabel}>Destination</Text>
-                                <Text style={styles.routeValue} numberOfLines={1}>
-                                    {DRIVER.destination}
-                                </Text>
+                                <Text style={styles.routeValue} numberOfLines={1}>{destination.name}</Text>
                             </View>
                         </View>
                     </View>
 
-                    {/* ── Fare Row ───────────────────────────────────── */}
+                    {/* Fare row */}
                     <View style={styles.fareRow}>
                         <View style={styles.fareItem}>
-                            <Ionicons name="cash-outline" size={wp(5)} color={Colors.primary} />
-                            <View style={styles.fareTexts}>
+                            <Ionicons name="cash-outline" size={wp(4.5)} color={Colors.primary} />
+                            <View>
                                 <Text style={styles.fareLabel}>Total Fare</Text>
-                                <Text style={styles.fareValue}>{DRIVER.price}</Text>
+                                <Text style={styles.fareValue}>MXN {ridePayload.fare || 650}</Text>
                             </View>
                         </View>
                         <View style={styles.fareDivider} />
                         <View style={styles.fareItem}>
-                            <Ionicons name="wallet-outline" size={wp(5)} color={Colors.primary} />
-                            <View style={styles.fareTexts}>
+                            <Ionicons name="wallet-outline" size={wp(4.5)} color={Colors.primary} />
+                            <View>
                                 <Text style={styles.fareLabel}>Payment</Text>
-                                <Text style={styles.fareValue}>{DRIVER.paymentMethod}</Text>
+                                <Text style={styles.fareValue}>{ridePayload.paymentMethod || "Cash"}</Text>
                             </View>
                         </View>
                     </View>
 
-                    {/* ── Cancel Button ──────────────────────────────── */}
-                    {currentStep < 2 && (
-                        <TouchableOpacity
-                            style={styles.cancelBtn}
-                            activeOpacity={0.8}
-                            onPress={handleCancel}
-                        >
-                            <Ionicons name="close-circle-outline" size={wp(5)} color={Colors.error} />
-                            <Text style={styles.cancelBtnText}>Cancel Ride</Text>
-                        </TouchableOpacity>
-                    )}
-                </ScrollView>
+                    {/* Cancel only */}
+                    <TouchableOpacity style={styles.cancelBtn} onPress={handleCancel} activeOpacity={0.85}>
+                        <Ionicons name="close-circle-outline" size={wp(4.5)} color={Colors.error} />
+                        <Text style={styles.cancelBtnText}>Cancel Ride</Text>
+                    </TouchableOpacity>
+                </Animated.View>
             </View>
-        </View>
-    );
-}
+        );
+    }
 
-// ── Cancelled Screen ──────────────────────────────────────────────────────────
-function CancelledView({ insets, onRetry }) {
+    // ── FINDING + REQUEST ────────────────────────────────────────────────────
     return (
-        <View style={[cancelStyles.container, { paddingTop: insets.top }]}>
-            <Image source={Images.mapBackground} style={StyleSheet.absoluteFill} resizeMode="cover" />
-            <View style={cancelStyles.overlay} />
-            <View style={cancelStyles.card}>
-                <View style={cancelStyles.iconWrap}>
-                    <Ionicons name="close-circle" size={wp(16)} color={Colors.error} />
+        <View style={styles.container}>
+            <MapView
+                style={StyleSheet.absoluteFill}
+                region={{ latitude: pickup.latitude, longitude: pickup.longitude, latitudeDelta: 0.04, longitudeDelta: 0.04 }}
+            >
+                <Marker coordinate={{ latitude: pickup.latitude, longitude: pickup.longitude }} title="Pickup" pinColor={Colors.primary} />
+            </MapView>
+
+            {/* Back */}
+            <TouchableOpacity style={[styles.backBtn, { top: insets.top + hp(1) }]} onPress={() => navigation.goBack()}>
+                <Ionicons name="arrow-back" size={wp(5.5)} color={Colors.black} />
+            </TouchableOpacity>
+
+            {/* ── FINDING ──────────────────────────────────────────── */}
+            {phase === PHASE.FINDING && (
+                <View style={styles.findingCenter}>
+                    <Animated.View style={[styles.findingRing]}>
+                        <Animated.View style={{ transform: [{ rotate: spin }] }}>
+                            <Ionicons name="car-sport" size={wp(12)} color={Colors.primary} />
+                        </Animated.View>
+                    </Animated.View>
+                    <Text style={styles.findingTitle}>Finding nearby drivers...</Text>
+                    <Text style={styles.findingReqNum}>Request #{requestCount}</Text>
+                    <ActivityIndicator size="small" color={Colors.primary} style={{ marginTop: hp(1) }} />
                 </View>
-                <Text style={cancelStyles.title}>Ride Cancelled</Text>
-                <Text style={cancelStyles.sub}>
-                    Your ride has been cancelled. No charges applied.
-                </Text>
-                <TouchableOpacity style={cancelStyles.retryBtn} onPress={onRetry}>
-                    <Ionicons name="refresh" size={wp(5)} color={Colors.white} />
-                    <Text style={cancelStyles.retryText}>Book Again</Text>
-                </TouchableOpacity>
-            </View>
+            )}
+
+            {/* ── REQUEST ──────────────────────────────────────────── */}
+            {phase === PHASE.REQUEST && (
+                <Animated.View style={[styles.requestCard, { paddingBottom: insets.bottom + hp(2), transform: [{ translateY: slideAnim }] }]}>
+                    {/* Timer bar */}
+                    <View style={styles.timerBarBg}>
+                        <Animated.View style={[styles.timerBarFill, {
+                            width: timerAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] })
+                        }]} />
+                    </View>
+
+                    <View style={styles.dragBar} />
+
+                    {/* Header */}
+                    <View style={styles.reqHeader}>
+                        <Animated.View style={[styles.reqBadge, { transform: [{ scale: pulseAnim }] }]}>
+                            <Ionicons name="person" size={wp(5)} color={Colors.white} />
+                        </Animated.View>
+                        <View style={styles.reqHeaderTexts}>
+                            <Text style={styles.reqTitle}>Driver Found!</Text>
+                            <Text style={styles.reqSub}>Waiting for confirmation...</Text>
+                        </View>
+                        <View style={styles.timerCircle}>
+                            <Text style={styles.timerNum}>{timeLeft}</Text>
+                            <Text style={styles.timerSec}>sec</Text>
+                        </View>
+                    </View>
+
+                    {/* Driver card */}
+                    <View style={styles.driverCard}>
+                        <Image source={Images.profilePic} style={styles.driverAvatar} />
+                        <View style={styles.driverInfo}>
+                            <Text style={styles.driverName}>{MOCK_DRIVER.name}</Text>
+                            <View style={styles.driverMeta}>
+                                <Ionicons name="star" size={wp(3.5)} color="#F59E0B" />
+                                <Text style={styles.driverRating}>{MOCK_DRIVER.rating}</Text>
+                                <Text style={styles.driverDot}>·</Text>
+                                <Text style={styles.driverTrips}>{MOCK_DRIVER.trips} trips</Text>
+                            </View>
+                            <View style={styles.plateBadge}>
+                                <Ionicons name="car-outline" size={wp(3.5)} color={Colors.primary} />
+                                <Text style={styles.plateText}>{MOCK_DRIVER.plate} · {MOCK_DRIVER.car}</Text>
+                            </View>
+                        </View>
+                        <View style={styles.etaBadgeWrap}>
+                            <Ionicons name="time-outline" size={wp(4)} color={Colors.primary} />
+                            <Text style={styles.etaBadgeTxt}>{MOCK_DRIVER.etaMinutes} min</Text>
+                        </View>
+                    </View>
+
+                    {/* Route mini */}
+                    <View style={styles.routeCard}>
+                        <View style={styles.routeRow}>
+                            <View style={[styles.routeDot, { backgroundColor: Colors.primary }]} />
+                            <Text style={styles.routeValue} numberOfLines={1}>{pickup.name}</Text>
+                        </View>
+                        <View style={styles.routeDivLine} />
+                        <View style={styles.routeRow}>
+                            <View style={[styles.routeDot, { backgroundColor: Colors.black }]} />
+                            <Text style={styles.routeValue} numberOfLines={1}>{destination.name}</Text>
+                        </View>
+                    </View>
+
+                    {/* Fare */}
+                    <View style={styles.fareRow}>
+                        <View style={styles.fareItem}>
+                            <Ionicons name="cash-outline" size={wp(4)} color={Colors.primary} />
+                            <View>
+                                <Text style={styles.fareLabel}>Fare</Text>
+                                <Text style={styles.fareValue}>MXN {ridePayload.fare || 650}</Text>
+                            </View>
+                        </View>
+                        <View style={styles.fareDivider} />
+                        <View style={styles.fareItem}>
+                            <Ionicons name="navigate-outline" size={wp(4)} color={Colors.primary} />
+                            <View>
+                                <Text style={styles.fareLabel}>Distance</Text>
+                                <Text style={styles.fareValue}>{ridePayload.distance || "—"} km</Text>
+                            </View>
+                        </View>
+                    </View>
+
+                    {/* Waiting info + cancel */}
+                    <View style={styles.waitingRow}>
+                        <View style={styles.waitingInfo}>
+                            <ActivityIndicator size="small" color={Colors.primary} />
+                            <Text style={styles.waitingTxt}>Waiting for driver to accept...</Text>
+                        </View>
+                        <TouchableOpacity style={styles.cancelBtnSmall} onPress={handleCancel}>
+                            <Text style={styles.cancelBtnSmallTxt}>Cancel</Text>
+                        </TouchableOpacity>
+                    </View>
+
+                    {/* DEV only — simulate confirm */}
+                    <TouchableOpacity style={styles.devBtn} onPress={handleConfirmed}>
+                        <Text style={styles.devBtnTxt}>[ DEV ] Simulate Driver Accept</Text>
+                    </TouchableOpacity>
+                </Animated.View>
+            )}
         </View>
     );
 }
 
-// ── Styles ────────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: Colors.background,
+    container: { flex: 1 },
+    overlayDark: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.45)" },
+
+    backBtn: {
+        position: "absolute", left: wp(4),
+        width: wp(10), height: wp(10), borderRadius: 999,
+        backgroundColor: Colors.white, justifyContent: "center", alignItems: "center",
+        elevation: 4, shadowColor: Colors.black, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4,
     },
 
-    // Map
-    mapBackground: {
-        position: "absolute",
-        width: "100%",
-        height: SCREEN_HEIGHT * 0.44,
-        top: 0,
+    // Finding
+    findingCenter: { position: "absolute", top: 0, left: 0, right: 0, bottom: "35%", justifyContent: "center", alignItems: "center" },
+    findingRing: {
+        width: wp(38), height: wp(38), borderRadius: 999,
+        backgroundColor: "rgba(255,255,255,0.93)",
+        justifyContent: "center", alignItems: "center",
+        shadowColor: Colors.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 16, elevation: 12,
+        marginBottom: hp(2.5),
     },
+    findingTitle: { fontSize: FontSize.lg, fontWeight: "900", color: Colors.white, textAlign: "center", textShadowColor: "rgba(0,0,0,0.5)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
+    findingReqNum: { fontSize: FontSize.sm, color: "rgba(255,255,255,0.8)", fontWeight: "600", marginTop: hp(0.5) },
 
-    // ETA Pill
-    etaPill: {
-        position: "absolute",
-        alignSelf: "center",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: wp(1.5),
+    // ETA Banner (confirmed)
+    etaBanner: {
+        position: "absolute", alignSelf: "center",
+        flexDirection: "row", alignItems: "center", gap: wp(2),
         backgroundColor: Colors.primary,
-        paddingHorizontal: wp(4),
-        paddingVertical: hp(0.8),
+        paddingHorizontal: wp(5), paddingVertical: hp(1.2),
         borderRadius: Radius.round,
-        shadowColor: Colors.primary,
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.4,
-        shadowRadius: 6,
-        elevation: 8,
+        elevation: 8, shadowColor: Colors.primary, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.4, shadowRadius: 8,
     },
-    etaText: {
-        fontSize: FontSize.sm,
-        fontWeight: "700",
-        color: Colors.white,
-    },
+    etaBannerText: { fontSize: FontSize.sm, fontWeight: "800", color: Colors.white },
 
-    // Progress Steps
-    stepsRow: {
-        position: "absolute",
-        top: wp(20),
-        left: wp(4),
-        right: wp(4),
-        flexDirection: "row",
-        alignItems: "center",
-        backgroundColor: Colors.white,
-        borderRadius: Radius.lg,
-        paddingHorizontal: wp(4),
-        paddingVertical: hp(1.5),
-        shadowColor: Colors.black,
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.08,
-        shadowRadius: 8,
-        elevation: 6,
+    // Cards
+    bottomCard: {
+        position: "absolute", bottom: 0, left: 0, right: 0,
+        backgroundColor: Colors.white, borderTopLeftRadius: 28, borderTopRightRadius: 28,
+        paddingHorizontal: wp(5), paddingTop: hp(0.5),
+        elevation: 24, shadowColor: Colors.black, shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.1, shadowRadius: 12,
     },
-    stepItem: {
-        alignItems: "center",
-        gap: hp(0.5),
+    requestCard: {
+        position: "absolute", bottom: 0, left: 0, right: 0,
+        backgroundColor: Colors.white, borderTopLeftRadius: 28, borderTopRightRadius: 28,
+        paddingHorizontal: wp(5), paddingTop: 0,
+        elevation: 24, shadowColor: Colors.black, shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.1, shadowRadius: 12,
     },
-    stepDot: {
-        width: wp(6),
-        height: wp(6),
-        borderRadius: Radius.round,
-        backgroundColor: Colors.border,
-        justifyContent: "center",
-        alignItems: "center",
-    },
-    stepDotActive: {
-        backgroundColor: Colors.primary,
-        shadowColor: Colors.primary,
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.4,
-        shadowRadius: 4,
-        elevation: 4,
-    },
-    stepDotDone: {
-        backgroundColor: Colors.primary,
-    },
-    stepDotInner: {
-        width: wp(2),
-        height: wp(2),
-        borderRadius: Radius.round,
-        backgroundColor: Colors.white,
-    },
-    stepDotInnerActive: {
-        backgroundColor: Colors.white,
-    },
-    stepLabel: {
-        fontSize: hp(1.2),
-        fontWeight: "600",
-        color: Colors.textLight,
-        textAlign: "center",
-    },
-    stepLabelActive: {
-        color: Colors.primary,
-        fontWeight: "800",
-    },
-    stepLabelDone: {
-        color: Colors.primary,
-    },
-    stepLine: {
-        flex: 1,
-        height: 2,
-        backgroundColor: Colors.border,
-        marginBottom: hp(2.2),
-    },
-    stepLineDone: {
-        backgroundColor: Colors.primary,
-    },
+    dragBar: { width: wp(12), height: hp(0.55), backgroundColor: "#E0E0E0", borderRadius: 3, alignSelf: "center", marginTop: hp(1.2), marginBottom: hp(1.5) },
 
-    // Bottom Sheet
-    sheet: {
-        position: "absolute",
-        bottom: 0,
-        left: 0,
-        right: 0,
-        top: SCREEN_HEIGHT * 0.38,
-        backgroundColor: Colors.white,
-        borderTopLeftRadius: 30,
-        borderTopRightRadius: 30,
-        paddingHorizontal: wp(5),
-        paddingTop: hp(1.5),
-        shadowColor: Colors.black,
-        shadowOffset: { width: 0, height: -4 },
-        shadowOpacity: 0.08,
-        shadowRadius: 12,
-        elevation: 20,
-    },
-    dragIndicator: {
-        width: wp(10),
-        height: hp(0.5),
-        backgroundColor: Colors.border,
-        borderRadius: Radius.round,
-        alignSelf: "center",
-        marginBottom: hp(2),
-    },
+    // Timer bar
+    timerBarBg: { height: hp(0.55), backgroundColor: Colors.border, borderRadius: 999, overflow: "hidden" },
+    timerBarFill: { height: "100%", backgroundColor: Colors.primary, borderRadius: 999 },
 
-    // Status
-    statusRow: {
-        flexDirection: "row",
-        justifyContent: "space-between",
-        alignItems: "center",
-        marginBottom: hp(2),
-    },
-    statusTitle: {
-        fontSize: FontSize.lg,
-        fontWeight: "900",
-        color: Colors.black,
-    },
-    statusSub: {
-        fontSize: FontSize.xs,
-        color: Colors.textLight,
-        fontWeight: "500",
-        marginTop: hp(0.3),
-    },
-    nextBtn: {
-        backgroundColor: "#EEF0FF",
-        paddingHorizontal: wp(3),
-        paddingVertical: hp(0.8),
-        borderRadius: Radius.md,
-    },
-    nextBtnText: {
-        fontSize: FontSize.xs,
-        fontWeight: "700",
-        color: Colors.primary,
-    },
+    // Request header
+    reqHeader: { flexDirection: "row", alignItems: "center", gap: wp(3), marginBottom: hp(1.5) },
+    reqBadge: { width: wp(10), height: wp(10), borderRadius: 999, backgroundColor: Colors.primary, justifyContent: "center", alignItems: "center" },
+    reqHeaderTexts: { flex: 1 },
+    reqTitle: { fontSize: FontSize.md, fontWeight: "900", color: Colors.black },
+    reqSub: { fontSize: FontSize.xs, color: Colors.textLight, fontWeight: "500", marginTop: hp(0.2) },
+    timerCircle: { width: wp(14), height: wp(14), borderRadius: 999, borderWidth: 2.5, borderColor: Colors.primary, justifyContent: "center", alignItems: "center" },
+    timerNum: { fontSize: FontSize.lg, fontWeight: "900", color: Colors.primary, lineHeight: hp(3) },
+    timerSec: { fontSize: hp(1.2), color: Colors.textLight, fontWeight: "600" },
 
-    // Driver Card
-    driverCard: {
-        flexDirection: "row",
-        alignItems: "center",
-        backgroundColor: "#F4F5FC",
-        borderRadius: Radius.lg,
-        padding: wp(3.5),
-        marginBottom: hp(1.5),
-    },
-    driverAvatar: {
-        width: wp(14),
-        height: wp(14),
-        borderRadius: Radius.round,
-        borderWidth: 2.5,
-        borderColor: Colors.primary,
-    },
-    driverInfo: {
-        flex: 1,
-        marginLeft: wp(3),
-    },
-    driverName: {
-        fontSize: FontSize.sm,
-        fontWeight: "800",
-        color: Colors.black,
-        marginBottom: hp(0.3),
-    },
-    driverMeta: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: wp(1),
-        marginBottom: hp(0.5),
-    },
-    driverRating: {
-        fontSize: FontSize.xs,
-        fontWeight: "700",
-        color: Colors.black,
-    },
-    driverDot: {
-        fontSize: FontSize.xs,
-        color: Colors.textLight,
-    },
-    driverTrips: {
-        fontSize: FontSize.xs,
-        color: Colors.textLight,
-        fontWeight: "500",
-    },
-    plateBadge: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: wp(1),
-        backgroundColor: "#EEF0FF",
-        alignSelf: "flex-start",
-        paddingHorizontal: wp(2),
-        paddingVertical: hp(0.3),
-        borderRadius: Radius.xs,
-    },
-    plateText: {
-        fontSize: hp(1.3),
-        fontWeight: "700",
-        color: Colors.primary,
-    },
-    driverActions: {
-        flexDirection: "row",
-        gap: wp(2),
-    },
-    actionBtn: {
-        width: wp(10),
-        height: wp(10),
-        borderRadius: Radius.round,
-        backgroundColor: "#EEF0FF",
-        justifyContent: "center",
-        alignItems: "center",
-    },
-
-    // Car pill
-    carPill: {
-        flexDirection: "row",
-        alignItems: "center",
-        alignSelf: "center",
-        backgroundColor: "#F4F5FC",
-        borderRadius: Radius.round,
-        paddingHorizontal: wp(4),
-        paddingVertical: hp(0.6),
-        gap: wp(2),
-        marginBottom: hp(1.5),
-    },
-    carPillImage: {
-        width: wp(12),
-        height: hp(3),
-        resizeMode: "contain",
-    },
-    carPillText: {
-        fontSize: FontSize.xs,
-        fontWeight: "700",
-        color: Colors.black,
-    },
+    // Driver card
+    driverCard: { flexDirection: "row", alignItems: "center", gap: wp(3), backgroundColor: "#F4F5FC", borderRadius: Radius.lg, padding: wp(3.5), marginBottom: hp(1.5) },
+    driverAvatar: { width: wp(13), height: wp(13), borderRadius: 999, borderWidth: 2, borderColor: Colors.primary },
+    driverInfo: { flex: 1 },
+    driverName: { fontSize: FontSize.sm, fontWeight: "800", color: Colors.black },
+    driverMeta: { flexDirection: "row", alignItems: "center", gap: wp(1), marginTop: hp(0.3) },
+    driverRating: { fontSize: FontSize.xs, fontWeight: "700", color: Colors.black },
+    driverDot: { color: Colors.textLight },
+    driverTrips: { fontSize: FontSize.xs, color: Colors.textLight, fontWeight: "500" },
+    plateBadge: { flexDirection: "row", alignItems: "center", gap: wp(1), backgroundColor: "#EEF0FF", alignSelf: "flex-start", paddingHorizontal: wp(2), paddingVertical: hp(0.3), borderRadius: Radius.xs, marginTop: hp(0.5) },
+    plateText: { fontSize: hp(1.3), fontWeight: "700", color: Colors.primary },
+    driverActions: { gap: wp(2) },
+    actionBtn: { width: wp(10), height: wp(10), borderRadius: 999, backgroundColor: "#EEF0FF", justifyContent: "center", alignItems: "center" },
+    etaBadgeWrap: { alignItems: "center", gap: hp(0.3) },
+    etaBadgeTxt: { fontSize: FontSize.xs, fontWeight: "800", color: Colors.primary },
 
     // Route card
-    routeCard: {
-        backgroundColor: "#F4F5FC",
-        borderRadius: Radius.lg,
-        padding: wp(4),
-        marginBottom: hp(1.5),
-    },
-    routeRow: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: wp(3),
-    },
-    routeDot: {
-        width: wp(3),
-        height: wp(3),
-        borderRadius: Radius.round,
-    },
-    routeTextWrap: {
-        flex: 1,
-    },
-    routeLabel: {
-        fontSize: FontSize.xs,
-        color: Colors.textLight,
-        fontWeight: "600",
-    },
-    routeValue: {
-        fontSize: FontSize.sm,
-        fontWeight: "700",
-        color: Colors.black,
-    },
-    routeDividerLine: {
-        width: 2,
-        height: hp(2),
-        backgroundColor: Colors.border,
-        marginLeft: wp(1.3),
-        marginVertical: hp(0.4),
-    },
+    routeCard: { backgroundColor: "#F4F5FC", borderRadius: Radius.lg, padding: wp(3.5), marginBottom: hp(1.5) },
+    routeRow: { flexDirection: "row", alignItems: "center", gap: wp(3) },
+    routeTexts: { flex: 1 },
+    routeLabel: { fontSize: FontSize.xs, color: Colors.textLight, fontWeight: "600" },
+    routeValue: { fontSize: FontSize.sm, fontWeight: "700", color: Colors.black, flex: 1 },
+    routeDot: { width: wp(2.5), height: wp(2.5), borderRadius: 999 },
+    routeDivLine: { width: 2, height: hp(2), backgroundColor: Colors.border, marginLeft: wp(1), marginVertical: hp(0.4) },
 
-    // Fare row
-    fareRow: {
-        flexDirection: "row",
-        backgroundColor: "#F4F5FC",
-        borderRadius: Radius.lg,
-        padding: wp(4),
-        marginBottom: hp(2),
-    },
-    fareItem: {
-        flex: 1,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: wp(2.5),
-    },
-    fareDivider: {
-        width: 1,
-        backgroundColor: Colors.border,
-        marginHorizontal: wp(3),
-    },
-    fareTexts: {
-        gap: hp(0.2),
-    },
-    fareLabel: {
-        fontSize: FontSize.xs,
-        color: Colors.textLight,
-        fontWeight: "600",
-    },
-    fareValue: {
-        fontSize: FontSize.sm,
-        fontWeight: "800",
-        color: Colors.black,
-    },
+    // Fare
+    fareRow: { flexDirection: "row", backgroundColor: "#F4F5FC", borderRadius: Radius.lg, padding: wp(3.5), marginBottom: hp(1.5) },
+    fareItem: { flex: 1, flexDirection: "row", alignItems: "center", gap: wp(2.5) },
+    fareDivider: { width: 1, backgroundColor: Colors.border, marginHorizontal: wp(2) },
+    fareLabel: { fontSize: FontSize.xs, color: Colors.textLight, fontWeight: "600" },
+    fareValue: { fontSize: FontSize.sm, fontWeight: "800", color: Colors.black },
 
-    // Cancel
-    cancelBtn: {
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: wp(2),
-        borderWidth: 1.5,
-        borderColor: Colors.error,
-        borderRadius: Radius.xl,
-        paddingVertical: hp(1.6),
-        marginBottom: hp(1),
-    },
-    cancelBtnText: {
-        fontSize: FontSize.sm,
-        fontWeight: "700",
-        color: Colors.error,
-    },
-});
+    // Waiting row
+    waitingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: hp(1) },
+    waitingInfo: { flexDirection: "row", alignItems: "center", gap: wp(2) },
+    waitingTxt: { fontSize: FontSize.xs, fontWeight: "600", color: Colors.textLight },
+    cancelBtnSmall: { backgroundColor: "#FFE5E5", paddingHorizontal: wp(3.5), paddingVertical: hp(0.8), borderRadius: Radius.round },
+    cancelBtnSmallTxt: { fontSize: FontSize.xs, fontWeight: "800", color: Colors.error },
 
-// ── Cancelled styles ──────────────────────────────────────────────────────────
-const cancelStyles = StyleSheet.create({
-    container: {
-        flex: 1,
-        justifyContent: "center",
-        alignItems: "center",
-    },
-    overlay: {
-        ...StyleSheet.absoluteFillObject,
-        backgroundColor: "rgba(0,0,0,0.5)",
-    },
-    card: {
-        width: wp(85),
-        backgroundColor: Colors.white,
-        borderRadius: Radius.xl,
-        padding: wp(7),
-        alignItems: "center",
-        shadowColor: Colors.black,
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.15,
-        shadowRadius: 20,
-        elevation: 12,
-    },
-    iconWrap: {
-        marginBottom: hp(2),
-    },
-    title: {
-        fontSize: FontSize.xl,
-        fontWeight: "900",
-        color: Colors.black,
-        marginBottom: hp(1),
-    },
-    sub: {
-        fontSize: FontSize.sm,
-        color: Colors.textLight,
-        textAlign: "center",
-        fontWeight: "500",
-        marginBottom: hp(3),
-        lineHeight: hp(2.8),
-    },
-    retryBtn: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: wp(2),
-        backgroundColor: Colors.black,
-        paddingHorizontal: wp(8),
-        paddingVertical: hp(1.8),
-        borderRadius: Radius.xl,
-    },
-    retryText: {
-        fontSize: FontSize.md,
-        fontWeight: "800",
-        color: Colors.white,
-    },
+    // Cancel button (confirmed)
+    cancelBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: wp(2), borderWidth: 1.5, borderColor: Colors.error, borderRadius: Radius.xl, paddingVertical: hp(1.6) },
+    cancelBtnText: { fontSize: FontSize.sm, fontWeight: "700", color: Colors.error },
+
+    // DEV button
+    devBtn: { backgroundColor: "#F4F5FC", borderRadius: Radius.lg, paddingVertical: hp(1.2), alignItems: "center", marginTop: hp(0.5) },
+    devBtnTxt: { fontSize: FontSize.xs, fontWeight: "700", color: Colors.textLight },
+
+    // Result card
+    resultCard: { position: "absolute", bottom: 0, left: 0, right: 0, top: "28%", backgroundColor: Colors.white, borderTopLeftRadius: 35, borderTopRightRadius: 35, padding: wp(6), alignItems: "center" },
+    resultIconWrap: { width: wp(24), height: wp(24), borderRadius: 999, justifyContent: "center", alignItems: "center", marginBottom: hp(2) },
+    resultTitle: { fontSize: FontSize.xl, fontWeight: "900", color: Colors.black, marginBottom: hp(1) },
+    resultSub: { fontSize: FontSize.sm, color: Colors.textLight, textAlign: "center", fontWeight: "500", marginBottom: hp(3), lineHeight: hp(3) },
+    resultBtn: { width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: wp(2), backgroundColor: Colors.black, borderRadius: Radius.xl, paddingVertical: hp(1.8), marginBottom: hp(1.5) },
+    resultBtnText: { fontSize: FontSize.md, fontWeight: "900", color: Colors.white },
+    resultBtnOutline: { paddingVertical: hp(1.5) },
+    resultBtnOutlineTxt: { fontSize: FontSize.sm, fontWeight: "700", color: Colors.textLight },
 });

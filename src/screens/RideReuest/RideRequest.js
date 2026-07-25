@@ -14,6 +14,10 @@ import { Ionicons } from "@expo/vector-icons";
 import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
 import MapView from "react-native-maps";
+import { useSelector,useDispatch } from "react-redux";
+import { Acceptridereques,CancelRiderequest } from "../../redux/actions/Ride/Rideaction";
+import { showErrorToast, showSuccessToast } from "../../utils/Toast";
+
 
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -35,6 +39,9 @@ const REQUEST = {
 };
 
 export default function RideRequestScreen({ navigation }) {
+    const dispatch=useDispatch()
+    const {currentRide}=useSelector(state=>state.Ride)
+    const {user}=useSelector(state=>state.auth)
     const insets = useSafeAreaInsets();
     const [timeLeft, setTimeLeft] = useState(TIMER_SECONDS);
     const [accepted, setAccepted] = useState(false);
@@ -90,13 +97,30 @@ export default function RideRequestScreen({ navigation }) {
         };
     }, []);
 
-    const handleAccept = () => {
+    const handleAccept = async() => {
+        console.log("pressed")
+        try{
+            
+        
+        const res=await dispatch(Acceptridereques({rideId:currentRide?._id,driverId:user?._id})).unwrap()
+        console.log(res)
+        showSuccessToast("Ride is accepted")
         setAccepted(true);
+        return res;
+        
+        
+        }catch(err){
+            console.log(err)
+            showErrorToast(err||"error in accepting ride")
+        }
         // navigation.navigate("RiderNavigation", { request: REQUEST });
     };
 
-    const handleReject = () => {
-        Alert.alert(
+    const handleReject = async () => {
+        try{
+        
+            const res=await dispatch(CancelRiderequest({userId:user?._id,rideId:currentRide?._id,reason:'to far'})).unwrap()
+              Alert.alert(
             "Reject Ride?",
             "Are you sure you want to reject this ride request?",
             [
@@ -108,6 +132,15 @@ export default function RideRequestScreen({ navigation }) {
                 },
             ]
         );
+        return res;
+
+        }catch(err){
+            console.log(err)
+            showErrorToast(err)
+        }
+
+
+      
     };
 
     // ── Accepted State ───────────────────────────────────────────────────────
@@ -258,8 +291,8 @@ export default function RideRequestScreen({ navigation }) {
                         </View>
                     </View>
                     <View style={styles.fareTag}>
-                        <Text style={styles.fareTagText}>{REQUEST.fare}</Text>
-                        <Text style={styles.fareTagPayment}>{REQUEST.paymentMethod}</Text>
+                        <Text style={styles.fareTagText}>{currentRide?.fare||0}</Text>
+                        <Text style={styles.fareTagPayment}>{currentRide?.paymentMethod||"wrong"}</Text>
                     </View>
                 </View>
 
@@ -269,7 +302,7 @@ export default function RideRequestScreen({ navigation }) {
                         <View style={[styles.routeDot, { backgroundColor: Colors.primary }]} />
                         <View style={styles.routeTexts}>
                             <Text style={styles.routeLabel}>Pickup</Text>
-                            <Text style={styles.routeValue} numberOfLines={1}>{REQUEST.pickup}</Text>
+                            <Text style={styles.routeValue} numberOfLines={1}>{currentRide?.pickupLocation||0}</Text>
                         </View>
                     </View>
                     <View style={styles.routeInnerLine} />
@@ -277,7 +310,7 @@ export default function RideRequestScreen({ navigation }) {
                         <View style={[styles.routeDot, { backgroundColor: Colors.black }]} />
                         <View style={styles.routeTexts}>
                             <Text style={styles.routeLabel}>Drop-off</Text>
-                            <Text style={styles.routeValue} numberOfLines={1}>{REQUEST.destination}</Text>
+                            <Text style={styles.routeValue} numberOfLines={1}>{currentRide?.destination||0}</Text>
                         </View>
                     </View>
                 </View>
@@ -286,11 +319,11 @@ export default function RideRequestScreen({ navigation }) {
                 <View style={styles.chipsRow}>
                     <View style={styles.chip}>
                         <Ionicons name="navigate-outline" size={wp(4)} color={Colors.primary} />
-                        <Text style={styles.chipText}>{REQUEST.distance}</Text>
+                        <Text style={styles.chipText}>{currentRide?.distance||0}</Text>
                     </View>
                     <View style={styles.chip}>
                         <Ionicons name="time-outline" size={wp(4)} color={Colors.primary} />
-                        <Text style={styles.chipText}>{REQUEST.duration}</Text>
+                        <Text style={styles.chipText}>{currentRide?.duration||0}</Text>
                     </View>
                     <View style={styles.chip}>
                         <Ionicons name="location-outline" size={wp(4)} color={Colors.primary} />
@@ -301,7 +334,7 @@ export default function RideRequestScreen({ navigation }) {
                 {/* Ride type */}
                 <View style={styles.rideTypePill}>
                     <Image source={Images.carBlack} style={styles.rideTypeCar} />
-                    <Text style={styles.rideTypeText}>{REQUEST.rideType}</Text>
+                    <Text style={styles.rideTypeText}>{currentRide?.rideType||"car"}</Text>
                 </View>
 
                 {/* Action Buttons */}

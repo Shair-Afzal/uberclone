@@ -41,3 +41,35 @@ export const RideRequest=createAsyncThunk(
 
     }
 )
+
+export const Acceptridereques=createAsyncThunk(
+    'Ride/accept',
+    async({rideId,driverId },{rejectWithValue})=>{
+        try{
+
+            const res=await api.post(ENDPOINTS.ACCEPT_RIDE,{rideId,driverId });
+            return res.data.data
+
+        }catch(err){
+           return  rejectWithValue(err?.response?.data?.message||err?.message)
+
+        }
+
+    }
+)
+
+export const CancelRiderequest=createAsyncThunk(
+    'Ride/cancel',
+    async({userId,rideId,reason },{rejectWithValue})=>{
+        try{
+
+            const res=await api.post(ENDPOINTS.CANCEL_RIDE,{userId,rideId,reason });
+            return res.data.data
+
+        }catch(err){
+           return  rejectWithValue(err?.response?.data?.message||err?.message)
+
+        }
+
+    }
+)

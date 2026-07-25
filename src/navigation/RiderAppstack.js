@@ -13,17 +13,22 @@ import RiderNavigationScreen from "../screens/RiderNavigation/RiderNavigationScr
 import ChatScreen from "../screens/Chat/ChatScreen";
 import EditProfileScreen from "../screens/EditProfile/EditProfile";
 import { useNavigation } from "@react-navigation/native";
+import { useSelector } from "react-redux";
 const Stack = createNativeStackNavigator();
 export default function RiderStack({ onLogout }){
+    const {currentRide}=useSelector(state=>state.Ride)
     const navigation = useNavigation();
 
     useEffect(() => {
+        if(currentRide !== null){
         const timer = setTimeout(() => {
             navigation.navigate("RideReuest");
         }, 5000);
+    
 
         return () => clearTimeout(timer);
-    }, [navigation]);
+    }
+    }, [currentRide]);
 
     return (
         <Stack.Navigator
