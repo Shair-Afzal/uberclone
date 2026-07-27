@@ -36,6 +36,7 @@ export default function SearchScreen({ navigation, route }) {
     const selectedRide = params.selectedRide || "CaberBlack";
 
     const canConfirm = pickup && destination;
+    const cordinate=params.routeCoordinates
 
     const handlePlaceSelect = (field, data, details) => {
         const location = {
@@ -84,6 +85,7 @@ export default function SearchScreen({ navigation, route }) {
             pickup,
             destination,
             ridePayload: payload,
+            cordinate
         });
         return res;
 

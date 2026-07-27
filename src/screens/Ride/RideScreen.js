@@ -5,9 +5,15 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import MapView, { Marker } from "react-native-maps";
+import MapView, { Marker,Polyline } from "react-native-maps";
 import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
+import { socket } from "../../socket/socket";
+import { useDispatch, useSelector } from "react-redux";
+import { setRideRequest } from "../../redux/slices/Ride/Rideslce";
+import { CancelRiderequest } from "../../redux/actions/Ride/Rideaction";
+import { showErrorToast, showSuccessToast } from "../../utils/Toast";
+
 
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 const TIMER_SECONDS = 30;
@@ -30,11 +36,16 @@ const MOCK_DRIVER = {
 };
 
 export default function RideScreen({ navigation, route }) {
+    const dispatch=useDispatch()
     const insets = useSafeAreaInsets();
     const params = route?.params || {};
     const pickup = params.pickup || { name: "Pickup", latitude: 31.5204, longitude: 74.3587 };
     const destination = params.destination || { name: "Destination", latitude: 31.5404, longitude: 74.3787 };
     const ridePayload = params.ridePayload || {};
+    const cordinate=params.cordinate
+    const {Ride,loading,currentRide}=useSelector(state=>state.Ride)
+    const {user}=useSelector(state=>state.auth)
+  
 
     const [phase, setPhase] = useState(PHASE.FINDING);
     const [timeLeft, setTimeLeft] = useState(TIMER_SECONDS);
@@ -47,7 +58,7 @@ export default function RideScreen({ navigation, route }) {
     const timerAnim = useRef(new Animated.Value(1)).current;
     const slideAnim = useRef(new Animated.Value(400)).current;
     const timerInterval = useRef(null);
-    const etaInterval  = useRef(null);
+    const etaInterval  =  useRef(null);
 
     // ── Finding phase: spin + auto-find ─────────────────────────────────────
     useEffect(() => {
@@ -88,6 +99,15 @@ export default function RideScreen({ navigation, route }) {
         }, 1000);
         return () => clearInterval(etaInterval.current);
     }, [phase]);
+    useEffect(()=>{
+        socket.on("ride-accepted",(ride)=>{
+            console.log("accepted data",ride)
+            dispatch(setRideRequest(ride))
+        })
+
+    },[currentRide?.ride?.rideStatus])
+    // console.log("current ride",currentRide)
+    
 
     const showDriverRequest = () => {
         setPhase(PHASE.REQUEST);
@@ -134,10 +154,25 @@ export default function RideScreen({ navigation, route }) {
                 {
                     text: "Yes, Cancel",
                     style: "destructive",
-                    onPress: () => {
+                    onPress: async () => {
+                        console.log("pressed")
+                        try{
+                        
+                        const res=await dispatch(CancelRiderequest({userId:user?._id,rideId:currentRide?.ride?._id,reason:"tof ar"})).unwrap()
+                        setPhase(PHASE.CANCELLED);
+                        showSuccessToast("ride request is cancelled")
+                        console.log("cancel ride request",currentRide)
                         clearInterval(timerInterval.current);
                         clearInterval(etaInterval.current);
-                        setPhase(PHASE.CANCELLED);
+                        return res
+                        
+                        }catch(err){
+                            console.log(err)
+                            showErrorToast(err)
+
+                        }
+                        
+
                     }
                 }
             ]
@@ -154,7 +189,7 @@ export default function RideScreen({ navigation, route }) {
     const spin = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
 
     // ── CANCELLED ────────────────────────────────────────────────────────────
-    if (phase === PHASE.CANCELLED) {
+    if (currentRide?.ride?.rideStatus === "cancelled") {
         return (
             <View style={styles.container}>
                 <MapView style={StyleSheet.absoluteFill} region={{ latitude: pickup.latitude, longitude: pickup.longitude, latitudeDelta: 0.04, longitudeDelta: 0.04 }} />
@@ -178,7 +213,7 @@ export default function RideScreen({ navigation, route }) {
     }
 
     // ── CONFIRMED ────────────────────────────────────────────────────────────
-    if (phase === PHASE.CONFIRMED) {
+    if (currentRide?.ride?.rideStatus === "accepted") {
         const arrived = etaLeft === 0;
         return (
             <View style={styles.container}>
@@ -191,8 +226,32 @@ export default function RideScreen({ navigation, route }) {
                         longitudeDelta: Math.abs(pickup.longitude - destination.longitude) * 2.5 + 0.02,
                     }}
                 >
-                    <Marker coordinate={{ latitude: pickup.latitude, longitude: pickup.longitude }} title="Pickup" pinColor={Colors.primary} />
-                    <Marker coordinate={{ latitude: destination.latitude, longitude: destination.longitude }} title="Destination" pinColor="black" />
+                    <Marker
+  coordinate={{
+    latitude: pickup.latitude,
+    longitude: pickup.longitude,
+  }}
+>
+  <Image
+    source={require("../../assets/images/user-location.png")}
+    style={{
+      width: 40,
+      height: 40,
+      resizeMode: "contain",
+    }}
+  />
+</Marker>
+                    <Marker coordinate={{ latitude: destination.latitude, longitude: destination.longitude }} title="Destination" pinColor="black"  style={{
+      width: 40,
+      height: 40,
+      resizeMode: "contain",
+    }}/>
+                    <Polyline 
+                    coordinates={cordinate}
+                    strokeColor={Colors.primary}
+                    strokeWidth={5}
+                    geodesic={true}
+                    />
                 </MapView>
 
                 {/* ── ETA Banner — top center ───────────────────────── */}
@@ -215,10 +274,10 @@ export default function RideScreen({ navigation, route }) {
                     <View style={styles.driverCard}>
                         <Image source={Images.profilePic} style={styles.driverAvatar} />
                         <View style={styles.driverInfo}>
-                            <Text style={styles.driverName}>{MOCK_DRIVER.name}</Text>
+                            <Text style={styles.driverName}>{currentRide?.driver?.fullName}</Text>
                             <View style={styles.driverMeta}>
                                 <Ionicons name="star" size={wp(3.5)} color="#F59E0B" />
-                                <Text style={styles.driverRating}>{MOCK_DRIVER.rating}</Text>
+                                <Text style={styles.driverRating}>{MOCK_DRIVER.rating||0}</Text>
                                 <Text style={styles.driverDot}>·</Text>
                                 <Text style={styles.driverTrips}>{MOCK_DRIVER.trips} trips</Text>
                             </View>

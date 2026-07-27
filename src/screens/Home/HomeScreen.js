@@ -210,7 +210,7 @@ const [distanceLoading, setDistanceLoading] = useState(false);
             paymentMethod: selectedPayment,
         };
         console.log("🚗 Ride Payload:", JSON.stringify(ridePayload, null, 2));
-        navigation.navigate("Search", { pickup, destination, ridePayload, selectedRide, selectedPayment, selectedFare });
+        navigation.navigate("Search", { pickup, destination, ridePayload, selectedRide, selectedPayment, selectedFare,routeCoordinates });
     };
 
     return (
@@ -325,6 +325,7 @@ const [distanceLoading, setDistanceLoading] = useState(false);
                                     enablePoweredByContainer={false}
                                     minLength={2} debounce={300} keepResultsAfterBlur={true}
                                     renderRow={(data) => <GRow data={data} />}
+                                    onFail={(err)=>console.log("error in serach",err)}
                                 />
                             </View>
                         </View>

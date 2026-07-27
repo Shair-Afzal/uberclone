@@ -35,7 +35,7 @@ const rideslice=createSlice({
         })
         .addCase(RideRequest.fulfilled,(state,action)=>{
             state.loading=false;
-            state.Ride=action.payload;
+            state.currentRide=action.payload;
             state.error=null
         })
         .addCase(RideRequest.rejected,(state,action)=>{
