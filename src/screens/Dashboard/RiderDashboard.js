@@ -19,7 +19,8 @@ import { useDispatch, useSelector } from "react-redux";
 import { socket } from "../../socket/socket";
 import * as Location from "expo-location";
 import { setRideRequest } from "../../redux/slices/Ride/Rideslce";
-
+import { driverhistory } from "../../redux/actions/Ride/Rideaction";
+import { showSuccessToast } from "../../utils/Toast";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -69,11 +70,17 @@ const RECENT_TRIPS = [
 
 export default function RiderDashboardScreen({ navigation, onLogout }) {
     const dispatch=useDispatch()
-    const{user}=useSelector((state)=>state.auth) 
+    const{user,driver}=useSelector((state)=>state.auth)
+    const {currentRide, driverridehistory}=useSelector((state)=>state.Ride) 
     const insets = useSafeAreaInsets();
     const [isOnline, setIsOnline] = useState(false);
     const toggleAnim = useRef(new Animated.Value(0)).current;
     const pulseAnim = useRef(new Animated.Value(1)).current;
+
+    // active statuses that should show the banner
+    const ACTIVE_STATUSES = ["pending", "accepted", "arrived", "started"];
+    const rideStatus = currentRide?.ride?.rideStatus || currentRide?.rideStatus;
+    const hasActiveRide = currentRide && ACTIVE_STATUSES.includes(rideStatus);
 
     // Online dot pulse
     useEffect(() => {
@@ -98,9 +105,8 @@ export default function RiderDashboardScreen({ navigation, onLogout }) {
 
          socket.on("new-ride-request", (ride) => {
             console.log("current-riderequest",ride)
-         dispatch(setRideRequest(ride))
-
-      // Redux me save karna
+            dispatch(setRideRequest(ride))
+            navigation.navigate("RideReuest");
    });
 
    return () => {
@@ -108,6 +114,14 @@ export default function RiderDashboardScreen({ navigation, onLogout }) {
    };
     },[])
 
+    // Fetch driver ride history on mount
+    useEffect(()=>{
+        if(user?._id){
+            dispatch(driverhistory(user?._id));
+            showSuccessToast("driver history fetach successfully")
+
+        }
+    },[user?._id])
 
     const handleToggle = async () => {
         Animated.spring(toggleAnim, {
@@ -179,6 +193,38 @@ export default function RiderDashboardScreen({ navigation, onLogout }) {
                         </TouchableOpacity>
                     </View>
                 </View>
+
+                {/* ── Active / Pending Ride Banner ─────────────────── */}
+                {hasActiveRide && (
+                    <TouchableOpacity
+                        style={styles.activeRideBanner}
+                        activeOpacity={0.85}
+                        onPress={() => {
+                            if (rideStatus === "accepted" || rideStatus === "arrived" || rideStatus === "started") {
+                                navigation?.navigate("RiderNavigation");
+                            } else {
+                                navigation?.navigate("RideReuest");
+                            }
+                        }}
+                    >
+                        <View style={styles.activeRideBannerLeft}>
+                            <Ionicons name="car-sport" size={wp(6)} color={Colors.white} />
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.activeRideBannerTitle}>
+                                    {rideStatus === "accepted" || rideStatus === "arrived" || rideStatus === "started"
+                                        ? "Active Trip in Progress"
+                                        : "Pending Ride Request"}
+                                </Text>
+                                <Text style={styles.activeRideBannerSub}>
+                                    Tap to return to {rideStatus === "accepted" || rideStatus === "arrived" || rideStatus === "started"
+                                        ? "navigation screen"
+                                        : "request details"}
+                                </Text>
+                            </View>
+                        </View>
+                        <Ionicons name="chevron-forward" size={wp(5)} color={Colors.white} />
+                    </TouchableOpacity>
+                )}
 
                 {/* ── Map Preview Card ─────────────────────────────── */}
                 <View style={styles.mapCard}>
@@ -321,7 +367,35 @@ export default function RiderDashboardScreen({ navigation, onLogout }) {
                     </TouchableOpacity>
                 </View>
 
-                {RECENT_TRIPS.map((trip, idx) => (
+                {driverridehistory && driverridehistory.length > 0 ? (
+                    driverridehistory.slice(0, 3).map((trip, idx) => (
+                        <View key={trip._id || idx} style={styles.tripCard}>
+                            <View style={styles.tripLeft}>
+                                <View style={styles.tripIconWrap}>
+                                    <Ionicons name="car-sport-outline" size={wp(5)} color={Colors.primary} />
+                                </View>
+                                <View style={styles.tripInfo}>
+                                    <Text style={styles.tripTime}>
+                                        {trip.createdAt ? new Date(trip.createdAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : '—'}
+                                    </Text>
+                                    <View style={styles.tripRoute}>
+                                        <View style={[styles.tripDot, { backgroundColor: Colors.primary }]} />
+                                        <Text style={styles.tripAddress} numberOfLines={1}>{trip.pickupLocation || '—'}</Text>
+                                    </View>
+                                    <View style={styles.tripLine} />
+                                    <View style={styles.tripRoute}>
+                                        <View style={[styles.tripDot, { backgroundColor: Colors.black }]} />
+                                        <Text style={styles.tripAddress} numberOfLines={1}>{trip.destination || '—'}</Text>
+                                    </View>
+                                </View>
+                            </View>
+                            <View style={styles.tripRight}>
+                                <Text style={styles.tripEarned}>MXN {trip.fare || 0}</Text>
+                                <Text style={styles.tripDuration}>{trip.duration ? `${trip.duration} min` : '—'}</Text>
+                            </View>
+                        </View>
+                    ))
+                ) : RECENT_TRIPS.map((trip, idx) => (
                     <View key={trip.id} style={styles.tripCard}>
                         <View style={styles.tripLeft}>
                             <View style={styles.tripIconWrap}>
@@ -628,7 +702,7 @@ const styles = StyleSheet.create({
     ratingRow: {
         flexDirection: "row",
         alignItems: "center",
-        gap: wp(1),
+        gap: wp(1), 
     },
     profileRating: {
         fontSize: FontSize.xs,
@@ -803,5 +877,39 @@ const styles = StyleSheet.create({
         fontSize: FontSize.xs,
         color: Colors.textLight,
         fontWeight: "500",
+    },
+
+    // Active Ride Banner
+    activeRideBanner: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        backgroundColor: Colors.primary,
+        marginHorizontal: wp(5),
+        marginBottom: hp(2),
+        paddingHorizontal: wp(4),
+        paddingVertical: hp(1.5),
+        borderRadius: Radius.lg,
+        elevation: 4,
+        shadowColor: Colors.primary,
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.3,
+        shadowRadius: 6,
+    },
+    activeRideBannerLeft: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: wp(3),
+        flex: 1,
+    },
+    activeRideBannerTitle: {
+        fontSize: FontSize.sm,
+        fontWeight: "900",
+        color: Colors.white,
+    },
+    activeRideBannerSub: {
+        fontSize: FontSize.xs,
+        fontWeight: "600",
+        color: "rgba(255,255,255,0.85)",
     },
 });

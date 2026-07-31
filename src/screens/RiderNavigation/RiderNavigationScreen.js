@@ -9,99 +9,130 @@ import MapView, { Marker, Polyline } from "react-native-maps";
 import polyline from "@mapbox/polyline";
 import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
+import { arrivedRide, startRide, completeRide } from "../../redux/actions/Ride/Rideaction";
+import { clearRideRequest } from "../../redux/slices/Ride/Rideslce";
+import { showErrorToast, showSuccessToast } from "../../utils/Toast";
 
-const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 const GOOGLE_API_KEY = "AIzaSyBhcA7J8ZefAwlzhuYUNDIf_W3Yzy_16gA";
 
 const PHASES = {
-    TO_PICKUP:       "to_pickup",
-    ARRIVED_PICKUP:  "arrived_pickup",
-    TO_DESTINATION:  "to_destination",
-    COMPLETED:       "completed",
+    TO_PICKUP:      "to_pickup",
+    ARRIVED_PICKUP: "arrived_pickup",
+    TO_DESTINATION: "to_destination",
+    COMPLETED:      "completed",
 };
 
 export default function RiderNavigationScreen({ navigation }) {
-    const insets = useSafeAreaInsets();
+    const dispatch = useDispatch();
+    const insets   = useSafeAreaInsets();
 
-    // Redux selector with safe default
     const currentRide = useSelector(state => state.Ride?.currentRide);
-
     const ride = currentRide?.ride;
     const user = currentRide?.user;
 
-    // Dynamically memorize coordinates safely with fallbacks
-    const pickupCoords = useMemo(() => {
-        return {
-            latitude: Number(ride?.pickupCoordinates?.latitude) || 31.4697,
-            longitude: Number(ride?.pickupCoordinates?.longitude) || 74.2728,
-        };
-    }, [ride?.pickupCoordinates?.latitude, ride?.pickupCoordinates?.longitude]);
+    const pickupCoords = useMemo(() => ({
+        latitude:  Number(ride?.pickupCoordinates?.latitude)  || 31.4697,
+        longitude: Number(ride?.pickupCoordinates?.longitude) || 74.2728,
+    }), [ride?.pickupCoordinates?.latitude, ride?.pickupCoordinates?.longitude]);
 
-    const destCoords = useMemo(() => {
-        return {
-            latitude: Number(ride?.destinationCoordinates?.latitude) || 31.4757,
-            longitude: Number(ride?.destinationCoordinates?.longitude) || 74.3575,
-        };
-    }, [ride?.destinationCoordinates?.latitude, ride?.destinationCoordinates?.longitude]);
+    const destCoords = useMemo(() => ({
+        latitude:  Number(ride?.destinationCoordinates?.latitude)  || 31.4757,
+        longitude: Number(ride?.destinationCoordinates?.longitude) || 74.3575,
+    }), [ride?.destinationCoordinates?.latitude, ride?.destinationCoordinates?.longitude]);
 
-    const [phase, setPhase] = useState(PHASES.TO_PICKUP);
+    const [phase, setPhase]                   = useState(PHASES.TO_PICKUP);
     const [routeCoordinates, setRouteCoordinates] = useState([]);
-    const [routeInfo, setRouteInfo] = useState(null);
-    const [routeLoading, setRouteLoading] = useState(false);
+    const [routeInfo, setRouteInfo]           = useState(null);
+    const [routeLoading, setRouteLoading]     = useState(false);
+    const [actionLoading, setActionLoading]   = useState(false); // arrived / start / complete
 
-    const mapRef = useRef(null);
+    const mapRef   = useRef(null);
     const slideAnim = useRef(new Animated.Value(0)).current;
 
-    // ── Calculate route with Google Directions API + Fallback ────────────────
+    // ── Google Directions + polyline decode ──────────────────────────────────
     const calculateRoute = async (from, to) => {
-        if (!from?.latitude || !from?.longitude || !to?.latitude || !to?.longitude) {
-            setRouteLoading(false);
-            return;
-        }
-
+        if (!from?.latitude || !to?.latitude) return;
         setRouteLoading(true);
         try {
             const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${from.latitude},${from.longitude}&destination=${to.latitude},${to.longitude}&mode=driving&key=${GOOGLE_API_KEY}`;
-            const res = await fetch(url);
+            const res  = await fetch(url);
             const json = await res.json();
-
-            if (json.status === "OK" && json.routes && json.routes.length > 0) {
+            if (json.status === "OK" && json.routes?.length > 0) {
                 const leg = json.routes[0].legs[0];
                 setRouteInfo({
                     distance: parseFloat((leg.distance.value / 1000).toFixed(1)),
                     duration: Math.ceil(leg.duration.value / 60),
                 });
-
-                // Decode polyline → array of {latitude, longitude}
                 const points = polyline.decode(json.routes[0].overview_polyline.points);
                 setRouteCoordinates(points.map(p => ({ latitude: p[0], longitude: p[1] })));
             } else {
-                console.warn("Directions API status:", json.status);
-                // Fallback: Straight line
-                setRouteCoordinates([from, to]);
+                setRouteCoordinates([from, to]); // fallback straight line
             }
         } catch (err) {
             console.error("Directions error:", err);
-            // Fallback straight line on network fail
             setRouteCoordinates([from, to]);
         } finally {
             setRouteLoading(false);
         }
     };
 
-    // Calculate route cleanly when coordinates or phase changes
+    // ── API: Arrived at pickup ───────────────────────────────────────────────
+    const handlearrived = async () => {
+        setActionLoading(true);
+        try {
+            await dispatch(arrivedRide({ rideId: ride?._id })).unwrap();
+            showSuccessToast("Marked as arrived!");
+            setPhase(PHASES.ARRIVED_PICKUP);
+        } catch (err) {
+            showErrorToast(typeof err === "string" ? err : "Failed to update status");
+        } finally {
+            setActionLoading(false);
+        }
+    };
+
+    // ── API: Start ride ──────────────────────────────────────────────────────
+    const handlestartride = async () => {
+        setActionLoading(true);
+        try {
+            await dispatch(startRide({ rideId: ride?._id })).unwrap();
+            showSuccessToast("Ride started!");
+            setPhase(PHASES.TO_DESTINATION);
+        } catch (err) {
+            console.log(err)
+            showErrorToast(typeof err === "string" ? err : "Failed to start ride");
+        } finally {
+            setActionLoading(false);
+        }
+    };
+
+    // ── API: Complete ride ───────────────────────────────────────────────────
+    // ✅ FIX: was completeRide?.ride._id — wrong variable name, now ride?._id
+    const handlecompleteride = async () => {
+        console.log(currentRide)
+        setActionLoading(true);
+        try {
+            await dispatch(completeRide({ rideId: currentRide?._id || currentRide?.ride?._id })).unwrap();
+            showSuccessToast("Ride completed!");
+            dispatch(clearRideRequest());
+            setPhase(PHASES.COMPLETED);
+        } catch (err) {
+            console.log(err)
+            showErrorToast(typeof err === "string" ? err : "Failed to complete ride");
+        } finally {
+            setActionLoading(false);
+        }
+    };
+
     useEffect(() => {
         calculateRoute(pickupCoords, destCoords);
-    }, [pickupCoords.latitude, pickupCoords.longitude, destCoords.latitude, destCoords.longitude]);
+    }, [pickupCoords.latitude, destCoords.latitude]);
 
-    // Slide animation on phase change
     useEffect(() => {
         Animated.spring(slideAnim, { toValue: 1, tension: 60, friction: 10, useNativeDriver: true })
             .start(() => slideAnim.setValue(0));
     }, [phase]);
 
-    // Fit map bounds when polyline points update
     useEffect(() => {
         if (mapRef.current && pickupCoords.latitude && destCoords.latitude) {
             mapRef.current.fitToCoordinates([pickupCoords, destCoords], {
@@ -109,19 +140,19 @@ export default function RiderNavigationScreen({ navigation }) {
                 animated: true,
             });
         }
-    }, [routeCoordinates, pickupCoords, destCoords]);
+    }, [routeCoordinates]);
 
-    // PREVENT AUTO BACK-NAVIGATE: Wait until ride data exists
-    if (!ride) {
-        return (
-            <View style={[styles.container, { justifyContent: "center", alignItems: "center" }]}>
-                <ActivityIndicator size="large" color={Colors.primary} />
-                <Text style={{ marginTop: 10, color: Colors.textLight, fontWeight: "600" }}>
-                    Loading ride details...
-                </Text>
-            </View>
-        );
-    }
+    // Guard — wait for ride data
+    // if (!ride) {
+    //     return (
+    //         <View style={[styles.container, { justifyContent: "center", alignItems: "center" }]}>
+    //             <ActivityIndicator size="large" color={Colors.primary} />
+    //             <Text style={{ marginTop: hp(1), color: Colors.textLight, fontWeight: "600" }}>
+    //                 Loading ride details...
+    //             </Text>
+    //         </View>
+    //     );
+    // }
 
     const handleSOS = () => Alert.alert("SOS", "Emergency services will be notified!", [
         { text: "Cancel", style: "cancel" },
@@ -138,44 +169,24 @@ export default function RiderNavigationScreen({ navigation }) {
 
     return (
         <View style={styles.container}>
-            {/* ── Map with markers + polyline ────────────────────────── */}
-            <MapView 
+            {/* Map */}
+            <MapView
                 ref={mapRef}
-                style={StyleSheet.absoluteFill} 
+                style={StyleSheet.absoluteFill}
                 initialRegion={{
-                    latitude: (pickupCoords.latitude + destCoords.latitude) / 2,
+                    latitude:  (pickupCoords.latitude + destCoords.latitude) / 2,
                     longitude: (pickupCoords.longitude + destCoords.longitude) / 2,
                     latitudeDelta: 0.05,
                     longitudeDelta: 0.05,
                 }}
             >
-                {/* Pickup marker */}
-                <Marker
-                    coordinate={pickupCoords}
-                    title="Pickup"
-                    description={ride?.pickupLocation || ""}
-                    pinColor={Colors.primary}
-                />
-
-                {/* Destination marker */}
-                <Marker
-                    coordinate={destCoords}
-                    title="Destination"
-                    description={ride?.destination || ""}
-                    pinColor="red"
-                />
-
-                {/* Polyline route */}
+                <Marker coordinate={pickupCoords} title="Pickup" description={ride?.pickupLocation || ""} pinColor={Colors.primary} />
+                <Marker coordinate={destCoords}   title="Destination" description={ride?.destination || ""} pinColor="red" />
                 {routeCoordinates.length > 0 && (
-                    <Polyline
-                        coordinates={routeCoordinates}
-                        strokeColor={Colors.primary}
-                        strokeWidth={5}
-                    />
+                    <Polyline coordinates={routeCoordinates} strokeColor={Colors.primary} strokeWidth={5} />
                 )}
             </MapView>
 
-            {/* Route loading indicator */}
             {routeLoading && (
                 <View style={styles.routeLoadingWrap}>
                     <ActivityIndicator size="small" color={Colors.primary} />
@@ -183,7 +194,7 @@ export default function RiderNavigationScreen({ navigation }) {
                 </View>
             )}
 
-            {/* ── Top Bar ─────────────────────────────────────────────── */}
+            {/* Top bar */}
             <View style={[styles.topBar, { top: insets.top + hp(1) }]}>
                 <View style={[styles.phasePill, isToDestination && styles.phasePillDark]}>
                     <Ionicons name={isToDestination ? "navigate" : "person"} size={wp(4)} color={Colors.white} />
@@ -198,40 +209,34 @@ export default function RiderNavigationScreen({ navigation }) {
                 </TouchableOpacity>
             </View>
 
-            {/* ── Bottom Card ──────────────────────────────────────────── */}
+            {/* Bottom card */}
             <View style={[styles.bottomCard, { paddingBottom: insets.bottom + hp(2) }]}>
                 <View style={styles.dragHandle} />
 
                 {/* TO PICKUP */}
                 {isToPickup && (
                     <>
-                        <PhaseHeader
-                            iconName="navigate-outline"
-                            iconBg="#EEF0FF"
-                            iconColor={Colors.primary}
+                        <PhaseHeader iconName="navigate-outline" iconBg="#EEF0FF" iconColor={Colors.primary}
                             title="Heading to Pickup"
-                            sub={`${routeInfo ? routeInfo.distance + " km · " + routeInfo.duration + " min" : "Calculating..."}`}
-                        />
+                            sub={routeInfo ? `${routeInfo.distance} km · ${routeInfo.duration} min` : "Calculating..."} />
                         <PassengerCard user={user} />
                         <AddressCard icon="person-circle-outline" label="Pickup Point" address={ride?.pickupLocation} iconColor={Colors.primary} />
                         <ActionRow navigation={navigation} passengerName={user?.fullName} />
-                        <TouchableOpacity style={styles.primaryBtn} onPress={() => setPhase(PHASES.ARRIVED_PICKUP)} activeOpacity={0.85}>
-                            <Ionicons name="checkmark-circle" size={wp(5.5)} color={Colors.white} />
-                            <Text style={styles.primaryBtnText}>Arrived at Pickup</Text>
-                        </TouchableOpacity>
+                        <ActionButton
+                            label="Arrived at Pickup"
+                            icon="checkmark-circle"
+                            onPress={handlearrived}
+                            loading={actionLoading}
+                            color={Colors.primary}
+                        />
                     </>
                 )}
 
-                {/* ARRIVED PICKUP */}
+                {/* ARRIVED */}
                 {isArrivedPickup && (
                     <>
-                        <PhaseHeader
-                            iconName="checkmark-circle-outline"
-                            iconBg="#E6F9EE"
-                            iconColor={Colors.success}
-                            title="Arrived at Pickup!"
-                            sub="Waiting for passenger..."
-                        />
+                        <PhaseHeader iconName="checkmark-circle-outline" iconBg="#E6F9EE" iconColor={Colors.success}
+                            title="Arrived at Pickup!" sub="Waiting for passenger..." />
                         <PassengerCard user={user} />
                         <View style={styles.otpCard}>
                             <Text style={styles.otpLabel}>Ask passenger for OTP</Text>
@@ -244,23 +249,22 @@ export default function RiderNavigationScreen({ navigation }) {
                             </View>
                         </View>
                         <ActionRow navigation={navigation} passengerName={user?.fullName} />
-                        <TouchableOpacity style={styles.primaryBtn} onPress={() => setPhase(PHASES.TO_DESTINATION)} activeOpacity={0.85}>
-                            <Ionicons name="car-sport" size={wp(5.5)} color={Colors.white} />
-                            <Text style={styles.primaryBtnText}>Start Ride</Text>
-                        </TouchableOpacity>
+                        <ActionButton
+                            label="Start Ride"
+                            icon="car-sport"
+                            onPress={handlestartride}
+                            loading={actionLoading}
+                            color={Colors.primary}
+                        />
                     </>
                 )}
 
                 {/* TO DESTINATION */}
                 {isToDestination && (
                     <>
-                        <PhaseHeader
-                            iconName="navigate"
-                            iconBg="#1a1a1a"
-                            iconColor={Colors.white}
+                        <PhaseHeader iconName="navigate" iconBg="#1a1a1a" iconColor={Colors.white}
                             title="Ride in Progress"
-                            sub={`${routeInfo ? routeInfo.distance + " km · " + routeInfo.duration + " min" : "—"}`}
-                        />
+                            sub={routeInfo ? `${routeInfo.distance} km · ${routeInfo.duration} min` : "—"} />
                         <PassengerCard user={user} />
                         <AddressCard icon="location-outline" label="Drop-off Point" address={ride?.destination} iconColor={Colors.black} />
                         <View style={styles.fareCard}>
@@ -276,10 +280,13 @@ export default function RiderNavigationScreen({ navigation }) {
                                 <Text style={styles.farePayment}>{ride?.paymentMethod || "Cash"}</Text>
                             </View>
                         </View>
-                        <TouchableOpacity style={[styles.primaryBtn, { backgroundColor: Colors.black }]} onPress={() => setPhase(PHASES.COMPLETED)} activeOpacity={0.85}>
-                            <Ionicons name="flag" size={wp(5.5)} color={Colors.white} />
-                            <Text style={styles.primaryBtnText}>Complete Ride</Text>
-                        </TouchableOpacity>
+                        <ActionButton
+                            label="Complete Ride"
+                            icon="flag"
+                            onPress={handlecompleteride}
+                            loading={actionLoading}
+                            color={Colors.black}
+                        />
                     </>
                 )}
             </View>
@@ -287,7 +294,29 @@ export default function RiderNavigationScreen({ navigation }) {
     );
 }
 
-// ── Sub-components ─────────────────────────────────────────────────────────────
+// ── ActionButton — shows spinner when loading ─────────────────────────────────
+function ActionButton({ label, icon, onPress, loading, color }) {
+    return (
+        <TouchableOpacity
+            style={[styles.primaryBtn, { backgroundColor: color, opacity: loading ? 0.75 : 1 }]}
+            onPress={onPress}
+            activeOpacity={0.85}
+            disabled={loading}
+        >
+            {loading ? (
+                <>
+                    <ActivityIndicator size="small" color={Colors.white} />
+                    <Text style={styles.primaryBtnText}>Please wait...</Text>
+                </>
+            ) : (
+                <>
+                    <Ionicons name={icon} size={wp(5.5)} color={Colors.white} />
+                    <Text style={styles.primaryBtnText}>{label}</Text>
+                </>
+            )}
+        </TouchableOpacity>
+    );
+}
 
 function PhaseHeader({ iconName, iconBg, iconColor, title, sub }) {
     return (
@@ -400,7 +429,6 @@ function SummaryItem({ icon, label, value }) {
     );
 }
 
-// ── Styles ─────────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: Colors.background },
 
@@ -408,13 +436,13 @@ const styles = StyleSheet.create({
     routeLoadingTxt: { fontSize: FontSize.xs, fontWeight: "700", color: Colors.primary },
 
     topBar: { position: "absolute", left: wp(4), right: wp(4), flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-    phasePill: { flexDirection: "row", alignItems: "center", gap: wp(2), backgroundColor: Colors.primary, paddingHorizontal: wp(4), paddingVertical: hp(1), borderRadius: Radius.round, elevation: 8, shadowColor: Colors.primary, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.4, shadowRadius: 6 },
+    phasePill: { flexDirection: "row", alignItems: "center", gap: wp(2), backgroundColor: Colors.primary, paddingHorizontal: wp(4), paddingVertical: hp(1), borderRadius: Radius.round, elevation: 8 },
     phasePillDark: { backgroundColor: Colors.black },
     phasePillText: { fontSize: FontSize.sm, fontWeight: "800", color: Colors.white },
     sosBtn: { backgroundColor: Colors.error, paddingHorizontal: wp(4), paddingVertical: hp(1), borderRadius: Radius.round, elevation: 8 },
     sosBtnText: { fontSize: FontSize.sm, fontWeight: "900", color: Colors.white, letterSpacing: 1 },
 
-    bottomCard: { position: "absolute", bottom: 0, left: 0, right: 0, top: "42%", backgroundColor: Colors.white, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingHorizontal: wp(5), paddingTop: hp(1), elevation: 20, shadowColor: Colors.black, shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.08, shadowRadius: 16 },
+    bottomCard: { position: "absolute", bottom: 0, left: 0, right: 0, top: "42%", backgroundColor: Colors.white, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingHorizontal: wp(5), paddingTop: hp(1), elevation: 20 },
     dragHandle: { width: wp(10), height: hp(0.5), backgroundColor: Colors.border, borderRadius: Radius.round, alignSelf: "center", marginBottom: hp(2) },
 
     phaseHeader: { flexDirection: "row", alignItems: "center", gap: wp(3), marginBottom: hp(2) },
@@ -452,7 +480,7 @@ const styles = StyleSheet.create({
     fareRight: { flexDirection: "row", alignItems: "center", gap: wp(1.5) },
     farePayment: { fontSize: FontSize.sm, fontWeight: "700", color: Colors.textLight },
 
-    primaryBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: wp(2.5), backgroundColor: Colors.primary, borderRadius: Radius.xl, paddingVertical: hp(1.8), elevation: 8, shadowColor: Colors.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 8 },
+    primaryBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: wp(2.5), borderRadius: Radius.xl, paddingVertical: hp(1.8), elevation: 8 },
     primaryBtnText: { fontSize: FontSize.md, fontWeight: "900", color: Colors.white },
 
     completedOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.5)" },

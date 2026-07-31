@@ -16,9 +16,9 @@ export default function App() {
         <GestureHandlerRootView style={{ flex: 1 }}>
 
           <SafeAreaProvider>
-            <Toast/>
             <StatusBar barStyle='dark-content' backgroundColor='transparent'/>
             <RootNavigation/>
+            <Toast/>
           </SafeAreaProvider>
         </GestureHandlerRootView>
       </PersistGate>

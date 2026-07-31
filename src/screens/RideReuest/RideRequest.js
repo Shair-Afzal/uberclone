@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import MapView from "react-native-maps";
 import { useSelector, useDispatch } from "react-redux";
 import { Acceptridereques, CancelRiderequest } from "../../redux/actions/Ride/Rideaction";
+import { clearRideRequest } from "../../redux/slices/Ride/Rideslce";
 import { showErrorToast, showSuccessToast } from "../../utils/Toast";
 import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
@@ -85,6 +86,7 @@ export default function RideRequestScreen({ navigation }) {
     }, []);
 
     const handleAccept = async () => {
+        console.log("pressed")
         try {
             const res = await dispatch(
                 Acceptridereques({ rideId: currentRide?.ride?._id, driverId: user?._id })
@@ -92,6 +94,7 @@ export default function RideRequestScreen({ navigation }) {
             showSuccessToast("Ride accepted");
             setAccepted(true);
         } catch (err) {
+            console.log("error",err)
             showErrorToast(err || "Error accepting ride");
         }
     };
@@ -184,7 +187,10 @@ export default function RideRequestScreen({ navigation }) {
                     <TouchableOpacity
                         style={[styles.resultBtn, { backgroundColor: Colors.black }]}
                         activeOpacity={0.85}
-                        onPress={() => navigation?.goBack()}
+                        onPress={() => {
+                            dispatch(clearRideRequest());
+                            navigation?.goBack();
+                        }}
                     >
                         <Ionicons name="arrow-back" size={wp(5)} color={Colors.white} />
                         <Text style={styles.resultBtnText}>Back to Dashboard</Text>

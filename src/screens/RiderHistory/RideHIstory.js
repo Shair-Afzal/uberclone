@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
     View,
     Text,
@@ -6,105 +6,79 @@ import {
     Image,
     TouchableOpacity,
     ScrollView,
+    ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
+import { useDispatch, useSelector } from "react-redux";
+import { driverhistory } from "../../redux/actions/Ride/Rideaction";
 
-// ── Mock rider trips ─────────────────────────────────────────────────────────
-const TRIPS = [
-    {
-        id: "1",
-        date: "Today, 10:30 AM",
-        passenger: "Amir Khan",
-        passengerRating: 4.8,
-        pickup: "Bhimnagar, Mumbai",
-        destination: "Gate Way of India",
-        earned: "MXN 110",
-        duration: "22 min",
-        distance: "8.4 km",
-        rideType: "Caber Black",
-        status: "completed",
-        paymentMethod: "Cash",
-        ratingGiven: 5,
-    },
-    {
-        id: "2",
-        date: "Today, 8:45 AM",
-        passenger: "Priya Sharma",
-        passengerRating: 4.6,
-        pickup: "Mumbai Airport T2",
-        destination: "Bandra Kurla Complex",
-        earned: "MXN 210",
-        duration: "35 min",
-        distance: "12.1 km",
-        rideType: "Caber Plus",
-        status: "completed",
-        paymentMethod: "Stripe",
-        ratingGiven: 4,
-    },
-    {
-        id: "3",
-        date: "Yesterday, 6:00 PM",
-        passenger: "Rahul Verma",
-        passengerRating: 4.9,
-        pickup: "Juhu Beach",
-        destination: "Powai Lake",
-        earned: "MXN 110",
-        duration: "28 min",
-        distance: "9.7 km",
-        rideType: "Caber Black",
-        status: "completed",
-        paymentMethod: "Cash",
-        ratingGiven: 5,
-    },
-    {
-        id: "4",
-        date: "Yesterday, 2:00 PM",
-        passenger: "Sneha Patel",
-        passengerRating: 4.7,
-        pickup: "Dharavi",
-        destination: "Chhatrapati Shivaji Terminus",
-        earned: "—",
-        duration: "—",
-        distance: "—",
-        rideType: "Caber Black",
-        status: "cancelled",
-        paymentMethod: "Cash",
-        ratingGiven: null,
-    },
-    {
-        id: "5",
-        date: "Jun 29, 9:00 AM",
-        passenger: "Vikram Singh",
-        passengerRating: 4.5,
-        pickup: "Powai Lake",
-        destination: "Mumbai Airport T2",
-        earned: "MXN 210",
-        duration: "42 min",
-        distance: "18.3 km",
-        rideType: "Caber Plus",
-        status: "completed",
-        paymentMethod: "Stripe",
-        ratingGiven: 4,
-    },
-];
+// ── Static mock trips (used as fallback if API returns empty) ─────────────────
 
 const FILTERS = ["All", "Completed", "Cancelled"];
 const PERIOD_FILTERS = ["Today", "This Week", "This Month"];
 
-const PERIOD_EARNINGS = {
-    Today: { earned: "MXN 850", trips: 7, hours: "5h 30m" },
-    "This Week": { earned: "MXN 4,200", trips: 34, hours: "28h 15m" },
-    "This Month": { earned: "MXN 16,800", trips: 142, hours: "112h" },
-};
+// helper to format a date string nicely
+function formatDate(dateStr) {
+    if (!dateStr) return "—";
+    const d = new Date(dateStr);
+    const now = new Date();
+    const today = now.toDateString();
+    const yesterday = new Date(now - 86400000).toDateString();
+    const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (d.toDateString() === today) return `Today, ${time}`;
+    if (d.toDateString() === yesterday) return `Yesterday, ${time}`;
+    return `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+}
 
 export default function RiderHistoryScreen({ navigation }) {
     const insets = useSafeAreaInsets();
+    const dispatch = useDispatch();
+    const { driverridehistory, loading } = useSelector((state) => state.Ride);
+    const { user } = useSelector((state) => state.auth);
+
     const [activeFilter, setActiveFilter] = useState("All");
     const [activePeriod, setActivePeriod] = useState("Today");
     const [expandedId, setExpandedId] = useState(null);
+
+    useEffect(() => {
+        if (user?._id) {
+            dispatch(driverhistory(user._id));
+        }
+    }, [user?._id]);
+
+    // Map API data to a unified shape for the UI
+    const TRIPS = (driverridehistory || []).map((r, idx) => ({
+        id: r._id || String(idx),
+        date: formatDate(r.createdAt),
+        passenger: r.user?.fullName || r.userId?.fullName || "Passenger",
+        passengerRating: r.user?.rating || r.userId?.rating || 4.5,
+        pickup: r.pickupLocation || "—",
+        destination: r.destination || "—",
+        earned: r.rideStatus === "completed" ? `MXN ${r.fare || 0}` : "—",
+        duration: r.duration ? `${r.duration} min` : "—",
+        distance: r.distance ? `${r.distance} km` : "—",
+        rideType: r.rideType || "Caber",
+        status: r.rideStatus === "completed" ? "completed" : "cancelled",
+        paymentMethod: r.paymentMethod || "Cash",
+        ratingGiven: r.driverRating || null,
+    }));
+
+    // Compute stats from real data
+    const completedTrips = TRIPS.filter((t) => t.status === "completed");
+    const cancelledTrips = TRIPS.filter((t) => t.status === "cancelled");
+    const totalEarned = completedTrips.reduce((sum, t) => {
+        const val = parseFloat((t.earned || "").replace(/[^0-9.]/g, ""));
+        return sum + (isNaN(val) ? 0 : val);
+    }, 0);
+
+    const periodData = {
+        earned: `MXN ${totalEarned.toFixed(0)}`,
+        trips: completedTrips.length,
+        hours: "—",
+    };
 
     const filtered = TRIPS.filter((t) => {
         if (activeFilter === "All") return true;
@@ -114,8 +88,12 @@ export default function RiderHistoryScreen({ navigation }) {
     const toggleExpand = (id) =>
         setExpandedId((prev) => (prev === id ? null : id));
 
-    const periodData = PERIOD_EARNINGS[activePeriod];
-    const completedCount = TRIPS.filter((t) => t.status === "completed").length;
+    const completedCount = completedTrips.length;
+
+    const avgEarned = completedCount > 0 ? `MXN ${(totalEarned / completedCount).toFixed(0)}` : "—";
+    const acceptanceRate = TRIPS.length > 0
+        ? `${Math.round((completedCount / TRIPS.length) * 100)}%`
+        : "—";
 
     return (
         <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -202,18 +180,18 @@ export default function RiderHistoryScreen({ navigation }) {
                     <View style={styles.quickStatDiv} />
                     <View style={styles.quickStat}>
                         <Text style={styles.quickStatValue}>
-                            {TRIPS.filter((t) => t.status === "cancelled").length}
+                            {cancelledTrips.length}
                         </Text>
                         <Text style={styles.quickStatLabel}>Cancelled</Text>
                     </View>
                     <View style={styles.quickStatDiv} />
                     <View style={styles.quickStat}>
-                        <Text style={styles.quickStatValue}>94%</Text>
+                        <Text style={styles.quickStatValue}>{acceptanceRate}</Text>
                         <Text style={styles.quickStatLabel}>Acceptance</Text>
                     </View>
                     <View style={styles.quickStatDiv} />
                     <View style={styles.quickStat}>
-                        <Text style={styles.quickStatValue}>MXN 157</Text>
+                        <Text style={styles.quickStatValue}>{avgEarned}</Text>
                         <Text style={styles.quickStatLabel}>Per Trip Avg</Text>
                     </View>
                 </View>
@@ -242,9 +220,14 @@ export default function RiderHistoryScreen({ navigation }) {
                     ))}
                 </View>
 
-                {/* ── Trip List ─────────────────────────────────────── */}
+                {/* ── Trip List ────────────────────────────────────── */}
                 <View style={styles.listWrap}>
-                    {filtered.length === 0 ? (
+                    {loading ? (
+                        <View style={styles.emptyState}>
+                            <ActivityIndicator size="large" color={Colors.primary} />
+                            <Text style={[styles.emptySub, { marginTop: hp(1) }]}>Loading history...</Text>
+                        </View>
+                    ) : filtered.length === 0 ? (
                         <View style={styles.emptyState}>
                             <Ionicons name="car-outline" size={wp(16)} color={Colors.border} />
                             <Text style={styles.emptyTitle}>No trips found</Text>

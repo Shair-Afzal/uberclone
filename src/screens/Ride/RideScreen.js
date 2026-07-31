@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
     View, Text, StyleSheet, Image, TouchableOpacity,
-    Alert, Dimensions, Animated, ActivityIndicator,
+    Alert, Dimensions, Animated, ActivityIndicator, TextInput,
+    KeyboardAvoidingView, Platform, ScrollView,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -10,7 +11,7 @@ import { Colors, FontSize, Radius, wp, hp } from "../../constants";
 import { Images } from "../../constants/Images";
 import { socket } from "../../socket/socket";
 import { useDispatch, useSelector } from "react-redux";
-import { setRideRequest } from "../../redux/slices/Ride/Rideslce";
+import { setRideRequest, clearRideRequest } from "../../redux/slices/Ride/Rideslce";
 import { CancelRiderequest } from "../../redux/actions/Ride/Rideaction";
 import { showErrorToast, showSuccessToast } from "../../utils/Toast";
 
@@ -52,6 +53,11 @@ export default function RideScreen({ navigation, route }) {
     const [requestCount, setRequestCount] = useState(1);
     // Countdown for driver arrival (after confirmed)
     const [etaLeft, setEtaLeft] = useState(MOCK_DRIVER.etaMinutes * 60);
+
+    // Rating & feedback state
+    const [rating, setRating] = useState(5);
+    const [comment, setComment] = useState("");
+    const [submittingRating, setSubmittingRating] = useState(false);
 
     const spinAnim  = useRef(new Animated.Value(0)).current;
     const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -103,6 +109,11 @@ export default function RideScreen({ navigation, route }) {
         socket.on("ride-accepted",(ride)=>{
             console.log("accepted data",ride)
             dispatch(setRideRequest(ride))
+        })
+        socket.on("ride-complete",(ride)=>{
+            console.log("ride complete",ride)
+            dispatch(setRideRequest(ride))
+
         })
 
     },[currentRide?.ride?.rideStatus])
@@ -187,6 +198,141 @@ export default function RideScreen({ navigation, route }) {
     };
 
     const spin = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
+
+    const rideStatus = currentRide?.ride?.rideStatus || currentRide?.rideStatus;
+
+    // ── RIDE COMPLETED & RATING POPUP ─────────────────────────────────────────
+    if (rideStatus === "completed") {
+        const ratingLabels = ["", "1 - Poor", "2 - Fair", "3 - Good", "4 - Very Good", "5 - Excellent"];
+
+        const handleRatingSubmit = () => {
+            setSubmittingRating(true);
+            try {
+                if (socket) {
+                    socket.emit("rate-ride", {
+                        rideId: currentRide?.ride?._id || currentRide?._id,
+                        rating,
+                        comment,
+                        userId: user?._id
+                    });
+                }
+                showSuccessToast("Thank you for rating your ride!");
+                dispatch(clearRideRequest());
+                navigation.navigate("Home");
+            } catch (err) {
+                dispatch(clearRideRequest());
+                navigation.navigate("Home");
+            } finally {
+                setSubmittingRating(false);
+            }
+        };
+
+        const handleSkip = () => {
+            dispatch(clearRideRequest());
+            navigation.navigate("Home");
+        };
+
+        return (
+            <KeyboardAvoidingView 
+                style={styles.container} 
+                behavior={Platform.OS === "ios" ? "padding" : undefined}
+            >
+                <MapView 
+                    style={StyleSheet.absoluteFill} 
+                    region={{ 
+                        latitude: pickup.latitude, 
+                        longitude: pickup.longitude, 
+                        latitudeDelta: 0.04, 
+                        longitudeDelta: 0.04 
+                    }} 
+                />
+                <View style={styles.overlayDark} />
+
+                <View style={[styles.completedCard, { paddingBottom: insets.bottom + hp(2) }]}>
+                    <View style={styles.dragBar} />
+                    <ScrollView 
+                        showsVerticalScrollIndicator={false}
+                        contentContainerStyle={{ alignItems: "center", paddingBottom: hp(2) }}
+                    >
+                        <View style={styles.completedIconWrap}>
+                            <Ionicons name="checkmark-circle" size={wp(16)} color="#10B981" />
+                        </View>
+                        <Text style={styles.completedTitle}>Ride Completed!</Text>
+                        <Text style={styles.completedSub}>Hope you had a great journey 🎉</Text>
+
+                        {/* Driver & Trip Summary */}
+                        <View style={styles.completedDriverCard}>
+                            <Image source={Images.profilePic} style={styles.completedDriverAvatar} />
+                            <View style={styles.completedDriverInfo}>
+                                <Text style={styles.completedDriverName}>
+                                    {currentRide?.driver?.fullName || MOCK_DRIVER.name}
+                                </Text>
+                                <Text style={styles.completedFareTxt}>
+                                    Total Fare: MXN {ridePayload.fare || currentRide?.ride?.fare || 650}
+                                </Text>
+                            </View>
+                        </View>
+
+                        {/* Rating Stars */}
+                        <Text style={styles.ratingHeaderLabel}>Rate your driver</Text>
+                        <View style={styles.starsRow}>
+                            {[1, 2, 3, 4, 5].map(s => (
+                                <TouchableOpacity 
+                                    key={s} 
+                                    onPress={() => setRating(s)}
+                                    activeOpacity={0.7}
+                                    style={{ paddingHorizontal: wp(1.5) }}
+                                >
+                                    <Ionicons 
+                                        name={s <= rating ? "star" : "star-outline"} 
+                                        size={wp(8)} 
+                                        color="#F59E0B" 
+                                    />
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+                        <Text style={styles.ratingTextLabel}>{ratingLabels[rating] || ""}</Text>
+
+                        {/* Comment Input */}
+                        <View style={styles.commentContainer}>
+                            <Text style={styles.commentLabel}>Leave a comment / review</Text>
+                            <TextInput
+                                style={styles.commentInput}
+                                placeholder="Write a comment about your ride..."
+                                placeholderTextColor="#9CA3AF"
+                                multiline
+                                numberOfLines={3}
+                                value={comment}
+                                onChangeText={setComment}
+                            />
+                        </View>
+
+                        {/* Submit Button */}
+                        <TouchableOpacity 
+                            style={styles.submitRatingBtn} 
+                            onPress={handleRatingSubmit}
+                            disabled={submittingRating}
+                            activeOpacity={0.85}
+                        >
+                            {submittingRating ? (
+                                <ActivityIndicator color={Colors.white} size="small" />
+                            ) : (
+                                <>
+                                    <Ionicons name="send-outline" size={wp(4.5)} color={Colors.white} />
+                                    <Text style={styles.submitRatingBtnTxt}>Submit Feedback & Done</Text>
+                                </>
+                            )}
+                        </TouchableOpacity>
+
+                        {/* Skip Button */}
+                        <TouchableOpacity style={styles.skipBtn} onPress={handleSkip}>
+                            <Text style={styles.skipBtnTxt}>Skip</Text>
+                        </TouchableOpacity>
+                    </ScrollView>
+                </View>
+            </KeyboardAvoidingView>
+        );
+    }
 
     // ── CANCELLED ────────────────────────────────────────────────────────────
     if (currentRide?.ride?.rideStatus === "cancelled") {
@@ -342,6 +488,22 @@ export default function RideScreen({ navigation, route }) {
                     <TouchableOpacity style={styles.cancelBtn} onPress={handleCancel} activeOpacity={0.85}>
                         <Ionicons name="close-circle-outline" size={wp(4.5)} color={Colors.error} />
                         <Text style={styles.cancelBtnText}>Cancel Ride</Text>
+                    </TouchableOpacity>
+
+                    {/* DEV only — simulate complete */}
+                    <TouchableOpacity 
+                        style={[styles.devBtn, { marginTop: hp(1), backgroundColor: "#E8F5E9" }]} 
+                        onPress={() => {
+                            dispatch(setRideRequest({
+                                ...(currentRide || {}),
+                                ride: {
+                                    ...(currentRide?.ride || {}),
+                                    rideStatus: "completed"
+                                }
+                            }));
+                        }}
+                    >
+                        <Text style={[styles.devBtnTxt, { color: "#10B981" }]}>[ DEV ] Simulate Ride Complete</Text>
                     </TouchableOpacity>
                 </Animated.View>
             </View>
@@ -598,4 +760,46 @@ const styles = StyleSheet.create({
     resultBtnText: { fontSize: FontSize.md, fontWeight: "900", color: Colors.white },
     resultBtnOutline: { paddingVertical: hp(1.5) },
     resultBtnOutlineTxt: { fontSize: FontSize.sm, fontWeight: "700", color: Colors.textLight },
+
+    // Completed Rating Sheet Styles
+    completedCard: {
+        position: "absolute", bottom: 0, left: 0, right: 0,
+        backgroundColor: Colors.white, borderTopLeftRadius: 30, borderTopRightRadius: 30,
+        paddingHorizontal: wp(5), paddingTop: hp(0.5), maxHeight: hp(85),
+        elevation: 24, shadowColor: Colors.black, shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.15, shadowRadius: 12,
+    },
+    completedIconWrap: {
+        width: wp(20), height: wp(20), borderRadius: 999,
+        backgroundColor: "#E8F5E9", justifyContent: "center", alignItems: "center",
+        marginBottom: hp(1.5), marginTop: hp(1),
+    },
+    completedTitle: { fontSize: FontSize.xl, fontWeight: "900", color: Colors.black, textAlign: "center" },
+    completedSub: { fontSize: FontSize.sm, color: Colors.textLight, fontWeight: "500", marginTop: hp(0.5), marginBottom: hp(2), textAlign: "center" },
+    completedDriverCard: {
+        flexDirection: "row", alignItems: "center", gap: wp(3),
+        backgroundColor: "#F4F5FC", borderRadius: Radius.lg, padding: wp(3.5),
+        width: "100%", marginBottom: hp(2),
+    },
+    completedDriverAvatar: { width: wp(12), height: wp(12), borderRadius: 999, borderWidth: 1.5, borderColor: Colors.primary },
+    completedDriverInfo: { flex: 1 },
+    completedDriverName: { fontSize: FontSize.sm, fontWeight: "800", color: Colors.black },
+    completedFareTxt: { fontSize: FontSize.xs, color: Colors.textLight, fontWeight: "600", marginTop: hp(0.3) },
+    ratingHeaderLabel: { fontSize: FontSize.sm, fontWeight: "700", color: Colors.black, marginBottom: hp(1) },
+    starsRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginBottom: hp(0.8) },
+    ratingTextLabel: { fontSize: FontSize.xs, fontWeight: "700", color: Colors.primary, marginBottom: hp(2) },
+    commentContainer: { width: "100%", marginBottom: hp(2) },
+    commentLabel: { fontSize: FontSize.xs, fontWeight: "700", color: Colors.textLight, marginBottom: hp(0.8) },
+    commentInput: {
+        width: "100%", minHeight: hp(9), backgroundColor: "#F4F5FC",
+        borderRadius: Radius.lg, padding: wp(3.5), fontSize: FontSize.sm,
+        color: Colors.black, textAlignVertical: "top", borderWidth: 1, borderColor: "#E5E7EB",
+    },
+    submitRatingBtn: {
+        width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center",
+        gap: wp(2), backgroundColor: Colors.primary, borderRadius: Radius.xl,
+        paddingVertical: hp(1.8), marginBottom: hp(1),
+    },
+    submitRatingBtnTxt: { fontSize: FontSize.md, fontWeight: "800", color: Colors.white },
+    skipBtn: { paddingVertical: hp(1), paddingHorizontal: wp(4) },
+    skipBtnTxt: { fontSize: FontSize.sm, fontWeight: "700", color: Colors.textLight },
 });
